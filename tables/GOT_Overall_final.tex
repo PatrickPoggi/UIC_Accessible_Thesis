@@ -1,0 +1,51 @@
+\begin{table}[ht!]
+\caption{\uppercase{Tracking performance on GOT10k: Comparison of tracking performance when using baseline tracker (i.e., always running full-depth transformer, equivalent to combination (5,5)) and when using our adaptive tracker with confidence-driven dynamic combination selection. Evaluated on GOT10k dataset (val split). Reference metric for GOT10k highlighted in bold}}
+\label{tab:got10k_adaptive_baseline_full_final}
+\centering
+\resizebox{\linewidth}{!}{
+\begin{tabular}{lcccc}
+\hline
+\textbf{Method} &
+\textbf{Mean IoU} &
+\textbf{AO} &
+\textbf{IoU (clean)} &
+\textbf{AO (clean)} \\
+\hline
+Baseline (5,5) &
+0.8050 &
+\textbf{0.8213} &
+0.8161 &
+0.8336 \\
+Adaptive Policy &
+0.8038 &
+\textbf{0.8198} &
+0.8134 &
+0.8305 \\
+\hline
+\textbf{Drop (\%)} &
+$+0.15$ &
+$\mathbf{+0.19}$ &
+$+0.33$ &
+$+0.37$ \\
+\hline
+\multicolumn{5}{l}{\textbf{Additional Statistics}} \\
+\hline
+FLOPs Savings & \multicolumn{4}{c}{\textbf{11.9\%}} \\
+Latency reduction & \multicolumn{4}{c}{\textbf{7.1\%}}\\
+Energy Savings & \multicolumn{4}{c}{\textbf{4.3}\% (GPU only, measured via NVML)}\\
+Total Sequences & \multicolumn{4}{c}{180} \\
+Outlier Sequences & \multicolumn{4}{c}{17} \\
+Non-Outlier Sequences & \multicolumn{4}{c}{163} \\
+Total Frames (all / clean) & \multicolumn{4}{c}{21007 \;/\; 19295} \\
+High / Low Threshold & \multicolumn{4}{c}{0.9340 \;/\; 0.8100} \\
+\hline
+\multicolumn{5}{l}{\textbf{Combination Usage}} \\
+\hline
+Simple (2,2) & \multicolumn{4}{c}{12.2\%} \\
+Medium (3,3) & \multicolumn{4}{c}{75.3\%} \\
+Complex (5,5) & \multicolumn{4}{c}{12.5\%} \\
+\hline
+\end{tabular}
+}
+
+\end{table}

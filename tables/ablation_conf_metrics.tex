@@ -1,0 +1,26 @@
+\begin{table}[t!]
+\caption{\uppercase{Ablation results: Three possible confidence metrics and three possible uncertainty metrics. Results are sorted in descending order of `Adaptive IoU', that is the IoU accuracy achieved by the adaptive tracker when using such confidence/uncertainty proxy}}
+\label{tab:conf_ablation_overall}
+\centering
+\resizebox{\linewidth}{!}{
+\begin{tabular}{lccccccc}
+\hline
+\textbf{Index} &
+\textbf{Metric} &
+\textbf{Type} &
+\textbf{Baseline IoU} &
+\textbf{Adaptive IoU} &
+\textbf{IoU drop} &
+\textbf{GFLOPs Saved} &
+\textbf{GFLOPs Saved (\%)} \\
+\hline
+1 & avg\_spatial\_variance & Uncertainty & 0.731684 & 0.726975 & +0.004710 & 3.000223 & 12.23\% \\
+2 & avg\_entropy           & Uncertainty & 0.731684 & 0.726853 & +0.004831 & 3.010561 & 12.27\% \\
+3 & avg\_spatial\_std      & Uncertainty & 0.731684 & 0.726264 & +0.005420 & 3.001355 & 12.23\% \\
+4 & avg\_mass\_top\_5      & Confidence  & 0.731684 & 0.724886 & +0.006799 & 2.962758 & 12.07\% \\
+5 & avg\_mass\_top\_3      & Confidence  & 0.731684 & 0.723494 & +0.008190 & 3.053687 & 12.45\% \\
+6 & avg\_peak\_to\_mean    & Confidence  & 0.731684 & 0.716282 & +0.015402 & 3.181634 & 12.97\% \\
+\hline
+\end{tabular}
+}
+\end{table}

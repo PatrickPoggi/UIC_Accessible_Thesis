@@ -1,0 +1,354 @@
+\chapter{Background}
+\label{chap:background}
+
+
+This chapter introduces the concepts required to understand the dynamic
+tracking framework developed in this thesis. The focus is on: \gls{SOT}, transformer-based tracking architectures, dynamic neural networks and
+multi-depth training, and the use of heatmaps both for coordinate regression
+and for lightweight uncertainty estimation.
+
+\section{Single Object Tracking}
+\label{sec:sot_background}
+
+Single Object Tracking (\gls{SOT}) is the task of localizing a target object
+in each frame of a video sequence, given only its initial bounding box in the
+first frame. Let $I_t$ denote the image at time $t$ and let $B_1$ be the
+manually provided bounding box of the target in $I_1$. The tracker must
+estimate bounding boxes
+\[
+B_2,B_3,\dots,B_T
+\]
+for all subsequent frames.
+
+Most modern trackers operate on two crops:
+\begin{itemize}
+    \item a \textbf{template} $T$ extracted around the target in the first
+          (or a reference) frame;
+    \item a \textbf{search region} $S_t$ extracted from frame $I_t$.
+\end{itemize}
+In short-term tracking the template is usually kept fixed, while the tracker
+estimates the target location inside each $S_t$.
+
+A typical SOT pipeline:
+\begin{enumerate}
+    \item extracts template features $F_T$ and search features $F_{S_t}$;
+    \item fuses them through a similarity or attention mechanism;
+    \item predicts the target bounding box in the search region.
+\end{enumerate}
+The proposed method follows this template--search formulation, implementing
+fusion and prediction with a transformer-based architecture and
+heatmap-based heads, respectively.
+
+\section{Transformers}
+\subsection{General Overview}
+\label{sec:transformers_general}
+
+Transformers replace recurrence and large convolutional stacks with
+\emph{attention}, which allows each token to aggregate information from all
+other tokens in a content-dependent way.
+
+Given a sequence of $N$ tokens with embeddings
+\[
+X = [e_1,\dots,e_N]^\top \in \mathbb{R}^{N \times d},
+\]
+the model adds positional encodings $p_i$ to retain order information,
+obtaining $z_i^{(0)} = e_i + p_i$.
+
+Self-attention then projects each $z_i$ to a query, key and value:
+\begin{equation}
+q_i = W_Q z_i, \qquad k_i = W_K z_i, \qquad v_i = W_V z_i,
+\end{equation}
+and computes attention weights
+\begin{equation}
+a_{ij} = \frac{\exp(q_i^\top k_j / \sqrt{d})}{\sum_{j'} \exp(q_i^\top k_{j'} / \sqrt{d})},
+\end{equation}
+so that the updated token is
+\begin{equation}
+\tilde{z}_i = \sum_j a_{ij} v_j.
+\end{equation}
+
+%\paragraph*{Interpretation.}
+Token $i$ pulls information from all other tokens $j$ with a strength
+proportional to their similarity $q_i^\top k_j$ (dot-product between vectors). This gives:
+\begin{itemize}
+    \item a \textbf{global receptive field}: every token can attend to every
+          other token;
+    \item \textbf{content-based interactions}: attention depends on feature
+          similarity rather than purely on spatial proximity.
+\end{itemize}
+
+\gls{MHA} repeats this mechanism in several
+subspaces and concatenates the results, allowing different heads to specialize
+(e.g., long-range vs. local relations).
+
+A standard transformer layer alternates attention and pointwise
+transformations with residual connections:
+\begin{equation}
+\begin{aligned}
+Z &= X + \text{MHA}(\text{LN}(X)), \\
+Y &= Z + \text{FFN}(\text{LN}(Z)),
+\end{aligned}
+\end{equation}
+where LN is layer normalization and FFN is a position-wise MLP. Stacking such
+layers produces increasingly refined, yet often already meaningful,
+intermediate representations.
+
+%\paragraph*{Encoder--decoder.}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/Screenshot 2025-12-01 at 03.55.02.png}
+    \caption{An example of a tracking model based on the encoder--decoder paradigm (with a convolutional backbone), adapted from \textit{End-to-End Object Detection with Transformers}~\protect\cite{carion2020endtoendobjectdetectiontransformers}.}
+    \label{fig:detr}
+\end{figure}
+In encoder--decoder transformer architectures, an encoder processes an input sequence of tokens through self-attention. Then, the decoder progressively updates a set of \emph{query} tokens by performing self-attention among them and cross-attention between them and the encoder outputs. For tracking, object queries attend to the fused
+template--search tokens and produce object-centric features that are fed to
+the prediction head. An example of this approach is depicted in figure \ref{fig:detr} (\cite{carion2020endtoendobjectdetectiontransformers}).
+The proposed method follows the same paradigm.
+
+\subsection{Vision Transformers}
+\label{sec:transformer_background}
+
+Vision transformers adapt the transformer architecture to images by defining
+how images are mapped to tokens and how 2D structure is encoded.
+
+%\subsection{From Images to Tokens}
+
+Two common strategies are:
+\begin{itemize}
+    \item \textbf{Patch embeddings}. The image is split into $P \times P$
+          patches; each patch is flattened and projected linearly, yielding one
+          token per patch.
+    \item \textbf{Flattened feature maps}. A convolutional backbone produces a
+          feature map $H' \times W' \times C$; flattening the spatial
+          dimensions yields $H'W'$ tokens in $\mathbb{R}^C$, where $C$ is the number of output channels. Usually, tokens are projected onto a smaller-dimensional space $\mathbb{R}^d$ before being fed to the transformer.
+\end{itemize}
+
+In both cases, 2D positional encodings (e.g., learned 2D embeddings) are added
+to preserve spatial information. Once tokens and positional encodings are
+defined, standard transformer layers operate on the resulting sequence.
+
+\subsection{Transformers in Tracking}
+
+\begin{comment}
+In transformer-based trackers, the template and search crops are converted
+into token sequences and then fused. Typical choices include:
+\begin{itemize}
+    \item concatenating template and search tokens and processing them with a
+          shared encoder;
+    \item keeping separate sequences but allowing cross-attention between them;
+    \item introducing \emph{object queries} that attend to the joint set of
+          tokens and produce a small set of object-centric representations.
+\end{itemize}
+
+STARK-style trackers use an encoder--decoder design with object queries, and
+the method proposed in this thesis builds directly on this family of
+architectures. In particular, it studies how these representations evolve with
+depth and how they can support dynamic-depth tracking and uncertainty
+estimation.
+\end{comment}
+
+In transformer-based trackers, the template and search crops are converted
+into token sequences and then fused. Common approaches for token interaction in the encoder and subsequent decoding are:
+\begin{itemize}
+    \item concatenating template and search tokens and processing them with a
+          shared encoder;
+    \item keeping separate token sequences but enabling cross-attention
+          between template and search;
+    \item introducing \emph{object queries} that attend to the fused token
+          representations and produce a small set of object-centric features.
+\end{itemize}
+
+STARK follows the first and third approaches, concatenating template and search tokens before the encoder and using object queries in the decoder.
+
+\begin{comment}
+\section{Representations for Tracking}
+\textcolor{red}{Not strictly necessary}
+\label{sec:representations_background}
+
+Internal representations are a key ingredient for SOT performance and for
+supporting dynamic computation.
+
+Classical correlation-filter and Siamese trackers operate on dense response
+maps: the correlation between template and search features yields a spatial
+similarity map whose peak indicates the target location. Deep Siamese models
+replace hand-crafted features with learned convolutional embeddings, but still
+rely on this response-map view.
+
+Transformer-based trackers instead operate on token sequences. Template and
+search tokens may be:
+\begin{itemize}
+    \item processed jointly with self-attention;
+    \item distinguished via type embeddings;
+    \item summarized by a small set of object queries.
+\end{itemize}
+
+After passing through several encoder and decoder layers, the object query (or
+queries) encodes the model’s belief about the target’s location, scale and
+appearance. This representation is passed to a prediction head, which may
+output:
+\begin{itemize}
+    \item coordinates directly;
+    \item offsets relative to anchors or a grid;
+    \item spatial \emph{probability maps} (also referenced to as \emph{heatmaps)} whose peaks indicate the positions of corners
+          or centers.
+\end{itemize}
+
+This thesis adopts a STARK-style anchor-free encoder--decoder that outputs processed object queries to the prediction head. Then, STARK's prediction head outputs the predicted coordinates by applying \emph{soft-argmax} (see section \ref{sec:heatmaps_&_softargmax}) to the probability maps.
+
+Hence, our framework UncL-STARK intercepts such probability maps and re-purposes them as a source of confidence information. 
+
+
+\end{comment}
+
+\section{Dynamic Neural Networks}
+\label{sec:dynamic_networks_background}
+
+\gls{DNNs} adapt their computational path based on the input. Rather than switching between different models, they employ a single architecture whose execution is dynamically modified—e.g., by activating different components or changing processing depth—depending on the characteristics of the input.
+
+In tracking, many frames are easy or redundant, so executing the full model at
+every frame may be wasteful.
+
+\subsection{Types of Dynamic Behavior}
+
+\textit{Dynamic Neural Networks: a Survey}~\cite{han2021dynamicneuralnetworkssurvey} provides an interesting and detailed survey \gls{DNNs}. In particular, we deem interesting for the scope of the background to this research, the following possibilities for dynamic behavior:
+
+\begin{itemize}
+    \item \textbf{Dynamic depth}: skipping blocks or layers;
+    \item \textbf{Dynamic width}: pruning spatial tokens, patches or slimming layers;
+    \item \textbf{Dynamic channels/heads}: pruning channels or attention heads.
+\end{itemize}
+
+Decisions are usually based on a combination of:
+\begin{itemize}
+    \item Internal confidence signals (e.g., entropy, margins);
+    \item Trained controllers;
+    \item Heuristic rules or resource budgets.
+\end{itemize}
+
+\subsection{Depth-wise \gls{DNNs}: Early Exits \& Layer Skipping}
+
+Depth-wise dynamic neural networks introduce mechanisms that adapt the
+computational path of a model on a per-input basis by allowing early termination when possible, resulting in gains in resource utilization. Two closely related paradigms enable this behavior: \emph{early exits} and \emph{layer skipping}.
+
+In early-exit architectures, intermediate layers are equipped with auxiliary
+prediction heads, usually called Early-Exit-Classifiers (EECs). During inference, when an intermediate classifier reaches a satisfactory level of confidence, the computation halts and the model returns an early result.
+
+Layer skipping represents a very similar but structurally lighter alternative.
+In this case, no prediction head is attached to intermediate layers and each layer presents compatible interfaces with both precedent and subsequent layers, as well as the final classifier. During inference, an on-line decision whether to continue or stop processing the given input sample is performed (e.g., halting score, gating function, ...) and the net autonomously adapts to input complexity.
+
+Both these two depth-wise dynamic computation approaches aim at reducing inference complexity based on input difficulty. However, they require architectural changes or, at least, architecture-specific behavior (intermediate classifiers, gating function,...). Moreover, none of the most known and accessible implementations of such approaches act in a feed-back fashion.
+
+\subsection{Training for Early Termination Without Architectural Changes}
+\label{sec:early_termination_background}
+
+The goal is to enable early termination at arbitrary model depths
+without adding auxiliary exits. In particular, let us focus on transformer architectures. Let the backbone consist of $L$ layers, and
+let $h_k(x)$ denote the representation after the first $k$ layers. A
+depth-truncated model with no additional intermediate heads is defined as
+\begin{equation}
+f_k(x) = \text{Head}(h_k(x)),
+\end{equation}
+where \emph{Head} is the shared prediction head.
+
+To make $f_k$ accurate for several values of $k$, training must explicitly
+expose the model to multiple depths. A generic multi-depth objective can be
+\begin{equation}
+\mathcal{L}_{\text{multi-depth}}
+=
+\sum_{k \in \mathcal{K}} \mathcal{L}(f_k(x), y),
+\end{equation}
+where $\mathcal{K}$ is a set of depths sampled during training and
+$\mathcal{L}$ is the tracking loss. This encourages:
+\begin{itemize}
+    \item informative intermediate representations;
+    \item robustness when deeper layers are skipped;
+    \item stable predictions across different depths.
+\end{itemize}
+
+%In practice, depth sampling is often combined with consistency regularization
+%or teacher--student knowledge distillation between shallow and deep configurations. 
+
+Another common technique towards depth-robust training is \gls{KD}.
+Knowledge distillation trains a compact \emph{student} model to mimic the behavior of a larger, well-performing \emph{teacher}. Instead of supervising the student only with original data's ground truth, the training objective incorporates the teacher's predictions. 
+
+A common formulation of the distillation objective is
+\begin{equation}
+\mathcal{L}_{\mathrm{KD}} = \mathcal{D}\!\left( f_{T}(x),\, f_{S}(x) \right),
+\end{equation}
+where $f_{T}(x)$ and $f_{S}(x)$ denote the teacher and student outputs for input $x$, and $\mathcal{D}$ is an appropriate divergence or distance (e.g., KL divergence, $\ell_2$ distance, or feature-matching loss). Minimizing this term encourages the student to approximate the teacher's behavior while using fewer parameters or reduced computation.
+
+
+\section{Heatmap-Based Coordinate Regression}
+\label{sec:heatmap_regression}
+
+In object detection or object tracking, some models (STARK among them) predict bounding boxes by relying on 2-dimensional probability maps.
+
+\subsection{Heatmap and Soft-Argmax}
+\label{sec:heatmaps_&_softargmax}
+
+For each corner (or keypoint), the model predicts a 2D score map $S(x,y)$ (sometimes also referenced to as \emph{heatmap}) over
+a fixed grid. Applying a spatial softmax on such score map, yields a normalized heatmap:
+\begin{equation}
+H(x,y) =
+\frac{\exp(S(x,y))}{\sum_{u,v} \exp(S(u,v))},
+\label{eq:background_softmax}
+\end{equation}
+which can be interpreted as a discrete probability distribution over possible
+locations, as each value on the bi-dimensional grid is $h(x,y)\ s.t.\ 0\leq h(x,y) \leq 1$ and $\sum_{x,y} h(x,y) =1$.
+
+A continuous coordinate is obtained via soft-argmax (i.e., \emph{expected coordinate} under the distribution derived from softmax):
+\begin{equation}
+(\hat{x},\hat{y}) = \sum_{x,y} H(x,y) (x,y).
+\label{eq:background_soft_argmax}
+\end{equation}
+This operation is differentiable with respect to $S$ (by replacing $H$ with \ref{eq:background_softmax}) and can thus be used in
+end-to-end training.
+
+If four corners are predicted, we have:
+\[
+(\hat{x}_1,\hat{y}_1),\dots,(\hat{x}_4,\hat{y}_4),
+\]
+they can be grouped into a bounding box (e.g., top-left, top-right,
+bottom-left, bottom-right) or converted into a center--width--height
+parameterization. In particular, STARK predicts two tuples of values: top-left and bottom-right corners' coordinates.
+
+
+\subsection{Uncertainty from Heatmaps}
+\label{sec:heatmap_uncertainty}
+
+In a way similar to \emph{logits} in the task of object classification, Heatmaps naturally provide simple uncertainty signals for corner regression without modifying the
+architecture or adding extra heads.
+
+%\subsection{Sharpness and Top-$k$ Mass}
+
+Intuitively, a sharp heatmap (\ref{eq:background_softmax}) with a single dominant peak suggests high
+confidence about the location, whereas a diffuse or multimodal heatmap
+suggests ambiguity.
+
+Let $\{h_1,h_2,\dots\}$ be the heatmap values sorted in descending order. The
+top-$k$ mass is
+\begin{equation}
+C_k = \sum_{i=1}^{k} h_i.
+\label{eq:background_top_k_mass}
+\end{equation}
+If $C_k$ is close to $1$, most of the probability mass is concentrated in a
+small region and the prediction is likely confident. If $C_k$ is small,
+probability is spread across many locations and the prediction is likely
+uncertain.
+
+Related quantities (e.g., spatial entropy, variance, or higher-order moments)
+can be used in the same spirit. In this thesis, such heatmap-derived
+statistics are used both to analyze how uncertainty evolves with transformer
+depth and to define lightweight depth-selection policies.
+
+\section{Summary}
+
+This chapter has introduced the background necessary for the rest of the
+thesis: single object tracking with template and search regions, transformer
+and vision-transformer architectures for tracking, object-query-based
+representations and heatmap heads, dynamic neural networks with an emphasis
+on dynamic depth, multi-depth training for early termination without
+architectural changes, and simple uncertainty measures derived from heatmaps.
+These concepts underpin the comparisons developed
+in Chapter~\ref{chap:related_work} and the design choices detailed in Chapter~\ref{chap:method}.

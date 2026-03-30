@@ -1,0 +1,107 @@
+\chapter{Introduction}
+\label{chap:introduction}
+
+\section{Context and Motivation}
+\label{sec:context_motivation}
+
+Modern computer vision systems increasingly rely on large deep neural networks to achieve state-of-the-art performance on tasks such as classification, detection, and tracking. Among these tasks, Object Tracking is particularly challenging: a tracker must localize a given number of targets in every frame of a video stream, often under latency and resource constraints induced by edge or embedded devices with limited computational budgets or in real-time scenarios.
+
+In particular, \gls{SOT} is the task of tracking one single object at a time.
+Recent trackers based on the transformer architecture have significantly improved \gls{SOT} accuracy by leveraging powerful feature extractors and attention-based reasoning over space and time. Models such as STARK~\cite{yan2021stark} and related transformer-based trackers achieve strong performance on challenging benchmarks, but they do so at the cost of substantial computational and energy requirements. In these models, the same deep stack of transformer layers is evaluated for every frame, regardless of how difficult the frame actually is. In practice, many frames are ``easy'' (e.g., slow motion, limited clutter, no occlusion) and may not require the full capacity of the backbone and head, while others are genuinely challenging and may benefit from more computation.
+
+In parallel, there has been a growing interest in \emph{dynamic neural networks}---models that, as the name suggests, dynamically adapt their computational cost based on the given input. Examples include early-exit architectures~\cite{teerapittayanon2016branchynet}, adaptive-depth transformers~\cite{fan2019layerdrop} \cite{elbayad2019depth} or token and channel pruning~\cite{rao2021dynamicvit} \cite{liang2022not}. These methods can provide significant efficiency gains by reducing the average inference cost while preserving high accuracy on difficult inputs. However, they have been studied primarily in classification or other vision tasks such as detection, and their application to tracking remains largely unexplored.
+
+Traditional early-exit methods introduce auxiliary prediction heads or branch classifiers. While effective, these approaches modify the network architecture, increase the parameter count, and complicate training. Closely related to them are layer-skipping approaches, which similarly usually require gating logic to stop computation prematurely.
+In contrast, this thesis explores a simpler strategy: \emph{training the same architecture such that it can be executed at different effective depths during inference}. By training the model so that intermediate representations remain useful, it becomes possible to ``exit early'' simply by truncating the forward pass—without adding new branches or altering the architecture.
+
+A second, orthogonal line of research concerns \emph{uncertainty estimation}. Modern deep models often lack reliable measures of uncertainty, yet such information is important in tracking for tasks such as re-initialization, fallback strategies, or adaptive computation. Approaches such as deep ensembles~\cite{lakshminarayanan2017simple} or Monte Carlo dropout~\cite{gal2016dropout} %or conformal regression~\cite{timans2024conformalod}
+offer solutions but are too costly for real-time (or even for close-to-real-time) tracking. Heatmap-based keypoint regression provides a lightweight alternative: spatial heatmaps inherently encode distributions, and soft-argmax techniques \cite{niemeyer2020soft} allow extracting both coordinates and confidence signals. Corner-based detection frameworks like CornerNet~\cite{law2018cornernet} and CenterNet~\cite{zhou2019objects} have shown that heatmap sharpness correlates with localization certainty. In this thesis, we adopt a similar perspective by using top-$k$ heatmap mass concentration as an uncertainty indicator. 
+
+This work lies at the intersection of transformer-based tracking, dynamic neural network execution, and lightweight uncertainty estimation. The overarching goal is to design and evaluate a tracking framework that \emph{supports variable computational depth at inference time}, can \emph{terminate computation early without architectural changes}, and provides \emph{heatmap-derived uncertainty signals}.
+
+\section{Problem Statement}
+\label{sec:problem_statement}
+
+Although transformer-based SOT models achieve strong performance on standard benchmarks, they exhibit three key limitations that motivate this work.
+
+First, existing trackers mostly rely on a \emph{static computation pattern}, in which case the same amount of computation is executed as the processing graph does not change. Still, some cases of tracking with some kind of dynamic computation exist, but they either rely on procedures like Network Augmentation, hence modifying the underlying architecture, or on the design of ad-hoc networks. This is either inefficient or inherently irreproducible, opening the way to a line o research towards more general design approaches to dynamic computation frameworks in tracking.
+
+Second, most trackers produce only \emph{point estimates} of bounding boxes without reliable uncertainty information, also as a consequence of the challenges in designing low-overhead and reliable uncertainty quantification methods. However, corner probability maps, which are oftentimes employed in bounding-box regression, seem to be a quite promising lead for the lightweight uncertainty estimation of a given prediction.   
+
+Third, the interaction between \emph{dynamic computation} and \emph{uncertainty estimation} is widely unexplored in SOT. When the model is executed at reduced depth, both prediction quality and uncertainty signals may behave differently. Understanding these interactions is important for designing efficient and reliable tracking systems.
+
+The central research problem can be summarized as follows:
+
+\begin{quote}
+\textbf{
+How can a transformer-based single object tracker be extended with uncertainty-driven, depth-wise adaptive computation without compromising tracking accuracy?}
+\end{quote}
+
+\begin{comment}
+\section{Research Questions}
+\label{sec:research_questions}
+
+The thesis is guided by the following research questions:
+
+\begin{enumerate}
+    \item \textbf{Dynamic computation:}  
+    Can a transformer-based SOT model be executed at different effective depths during inference, and how does this affect tracking accuracy?
+
+    \item \textbf{Training for early termination:}  
+    Can the model be trained so that intermediate representations remain sufficiently informative to allow early termination (i.e., stopping the forward pass early) without instead requiring modifications to the architecture?
+
+    \item \textbf{Heatmap-derived uncertainty estimation:}  
+    Can lightweight uncertainty estimates be derived from the spatial heatmaps produced by the corner-based head, and how informative are these signals in practice?
+
+    \item \textbf{Stability under varying depth:}  
+    How do predictions and uncertainty signals behave when using different computational depths across frames?
+
+    \item \textbf{Efficiency--accuracy--uncertainty trade-offs:}  
+    What computational savings can be achieved through adaptive depth and early termination, and how do these savings relate to changes in accuracy and uncertainty quality?
+
+    \item \textbf{Feedback-driven dynamic layer-skipping}
+    Can a feedback loop be used to regulate layer skipping, rather than relying on the more common approaches that perform the dynamic decision at the same time of processing the input?
+\end{enumerate}
+
+
+\end{comment}
+
+\section{Contributions}
+\label{sec:contributions}
+
+This thesis makes the following contributions:
+
+\begin{enumerate}
+    \item \textbf{A dynamic transformer-based tracking framework.}  
+    We enable selective execution of encoder and decoder layers in a transformer-based SOT model, allowing for multiple effective computational depths without performing any modification to the underlying model's architecture.
+
+    \begin{comment}
+    \item \textbf{Early termination without architectural modifications.}  
+    We employ a training procedure that preserves the usefulness of intermediate representations, enabling early-termination behavior simply by truncating the forward pass—without adding branches, classifiers, or modifying the original architecture.
+    \end{comment} % not really a contributionof ours, we've just used it
+    
+    \item \textbf{A heatmap-based uncertainty estimation mechanism.}  
+    We introduce a low-overhead uncertainty estimation approach based on top-$k$ mass concentration in heatmaps from the corner prediction head.
+
+    \item \textbf{Runtime policy for adaptive depth selection.}  
+    We implement a threshold-based policy for dynamic depth selection based on estimated uncertainty values and calibrated thresholds.
+
+\begin{comment}
+    \item \textbf{Analysis of uncertainty under dynamic computation.}  
+    We analyze how our heatmap-based uncertainty proxy correlates with frame difficulty and we study its empirical distribution.
+
+    \item \textbf{Comprehensive empirical evaluation.}  
+    We evaluate accuracy drop, GFLOPs reduction of our adaptive tracking against the non-adaptive, uncertainty-\emph{unaware} baseline model we used.
+\end{comment}
+
+\end{enumerate}
+
+\section{Thesis Organization}
+\label{sec:thesis_organization}
+
+The remainder of this thesis is organized as follows.  
+Chapter~\ref{chap:background} provides the necessary background on SOT, transformers, dynamic networks, training for early termination, and heatmap-based regression.  
+Chapter~\ref{chap:related_work} reviews related work.  
+Chapter~\ref{chap:method} describes the proposed framework, delving deep int the details of our work.  
+Chapter~\ref{chap:experiments} presents experiments and discusses their results, drawing conclusions.    
+Chapter~\ref{chap:Conclusion} underpins potential limits of the presented framework and lays down suggestions for future work.

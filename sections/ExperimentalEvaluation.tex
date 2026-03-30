@@ -1,0 +1,1058 @@
+\chapter{Experimental Evaluation}
+\label{chap:experiments}
+
+This chapter explains how we designed the experiments and then discusses the results we obtained and their implications.
+We first describe the experimental setup, including datasets, metrics,
+and implementation details. We then present three groups of experiments:
+(i) study of the accuracy-efficiency trade-off, 
+(ii) analysis of the proposed heatmap-based uncertainty proxy and
+(iiv) evaluation of fixed-depth sub-networks obtained via early exit for tracking. 
+
+\begin{comment}
+    
+and
+\textcolor{red}{(v) assessment of adaptive runtime policies that select depth based on
+uncertainty}.
+\end{comment}
+
+\section{Experimental Setup}
+\label{sec:exp_setup}
+
+\subsection{Datasets}
+\label{sec:exp_datasets}
+
+All experiments are conducted on standard and widely used single object tracking benchmarks.
+
+\begin{itemize}
+    \item \textbf{GOT-10k.} We use the training split of GOT-10k for
+    fine-tuning and its validation split for model selection and
+    ablation studies. %\textcolor{red}{The test split is used for the final comparison between fixed-depth and adaptive policies}.
+
+    \item \textbf{LaSOT.} LaSOT provides long-duration, high-diversity
+    sequences with dense annotations. It is used to fine-tune the model alongside GOT10k as the use of diverse datasets will lead to enhanced robustness. Furthermore, this will help us validate whether or not the
+    proposed dynamic behavior generalizes to long and more challenging
+    sequences.
+\end{itemize}
+
+\begin{comment}
+    \item \textbf{TrackingNet (optional).} If included, TrackingNet
+    is used as an additional benchmark to assess generalization to
+    shorter, more diverse web videos.
+\end{comment}
+
+In practice, most of the analysis of the uncertainty proxy and of the
+dynamic policies has been carried out on the GOT-10k validation split, as GOT10k's shorter sequences allowed for faster experimentation. then, final results are also presented on LaSOT dataset, which contains fewer sequences which however are way longer and therefore more challenging for a tracker model.
+
+\subsection{Metrics}
+\label{sec:exp_metrics}
+
+\label{parag:metrics_expl}
+% We follow the same evaluation protocol used in the original STARK project.
+
+Our contribution is centered on enriching the STARK framework with new operational capabilities—layer-skipping and confidence estimation—rather than on maximizing raw accuracy, which was not the focus of this work and would have meant different objectives being pursued. Consequently, STARK remains the appropriate baseline for our experimental evaluation.
+
+For that purpose, we follow the same evaluation protocol used in the original STARK project.
+
+\begin{enumerate}
+    \item \textbf{\gls{AO}.} Given predicted boxes
+    $\{\hat{\mathbf{b}}_t\}_{t=1}^T$ and ground-truth boxes
+    $\{\mathbf{b}^{\text{gt}}_t\}_{t=1}^T$ for a sequence of length $T$,
+    AO is defined as
+    \[
+        \text{\gls{AO}} = \frac{1}{T} \sum_{t=1}^T
+        \text{IoU}\bigl(\hat{\mathbf{b}}_t, \mathbf{b}^{\text{gt}}_t\bigr),
+    \]
+    where IoU denotes the intersection-over-union between two boxes.
+
+    \item \textbf{\gls{AUC}.} This metric integrates the
+    success curve over a range of IoU thresholds. For each threshold
+    $\tau \in [0,1]$, the success rate is defined as the fraction of
+    frames whose predicted box achieves $\text{IoU} \ge \tau$ with the
+    ground-truth box. AUC is then computed as
+    \[
+        \text{AUC} = \int_0^1 S(\tau)\, d\tau,
+    \]
+    where $S(\tau)$ denotes the success rate at threshold $\tau$.
+
+    %\item \textbf{IoU drop.} As IoU is one of the main metrics both in \gls{SOT} and in STARK itself, we chose to compare the relative performance of our novel UncL-STARK framework in terms of "\emph{how worse than the baseline it performs, when applying an adaptive policy}". In other words, we consider:
+    \item \label{item:IoU} \textbf{IoU} As IoU is one of the main metrics both in \gls{SOT} and it strictly correlates with both the performance measures just introduced (as inferrable from their definitions) we choose this as the common metric for a dataset-agnostic measurement.
+
+    \item \textbf{IoU drop} A consequence of \ref{item:IoU} and \ref{parag:metrics_expl} is that we choose the drop in IoU as a metric to compare relative performance of our adaptive approach with respect to STARK's fixed approach. In other words, we consider: 
+
+    \[
+    \text{Average}\_IoU\_\text{Drop} := \frac{\sum_i^{N_{\text{frames}}} IoU_{STARK_{i}} - IoU_{UncL\_STARK_{i}}}{N_{\text{frames}}}
+    \]
+    To be a reliable measure to compare the relative performance of our framework with respect to the original one. Note that this definition assumes \(IoU_{STARK_{i}}\) to be larger than \(IoU_{Uncl\_STARK_{i}}\), which is reasonable and in fact true in the vast majority of frames (besides some noise, of negligible quantity and nature). Hence, we expect the drop in performance to be a number $\geq 0$.
+
+    \item \textbf{Computational Cost.} To quantify efficiency we report
+    the number of floating point operations \gls{GFLOPs}) performed during tracking.
+    In particular, for fixed-depth configurations this is a constant, while for adaptive policies it is averaged over all frames and sequences. In our evaluation, we also report relative latency improvement and energy savings (profiled via NVML).
+
+    \item \textbf{Uncertainty Correlation.} To evaluate the quality of
+    the heatmap-based uncertainty proxy, we measure its correlation with
+    per-frame tracking quality (e.g., IoU or loss). We report Pearson
+    and Spearman correlation coefficients, which respectively capture
+    linear and monotonic relationships.
+\end{enumerate}
+
+\subsection{Implementation Details}
+\label{sec:exp_implementation}
+
+All models are implemented in PyTorch and built on top of the original
+STARK codebase. The model being used for the STARK baseline is the one officially published by Yan \textit{et} al. in \cite{yan2021stark}. Instead the \emph{checkpoint} chosen to evaluate our framework is the one resulting from fine-tuning as carefully explained in chapter \ref{chap:method}. In particular:
+
+%The early-exit variant UncL-STARK reuses the same backbone and transformer architecture, with the modifications described in Chapter~\ref{chap:method}. Unless otherwise specified:
+
+
+\begin{itemize}
+    \item The backbone is a ResNet-50 pre-trained on ImageNet and frozen
+    during random-depth fine-tuning.
+\begin{comment}
+    \item The transformer encoder and decoder each contain six layers.
+    During training, student depths $(E,D)$ are sampled uniformly from
+    $\{\text{MIN}_{\text{enc / dec}},\ldots, \text{N}_{\text{enc / dec}}-1\}$, while the teacher is always run at $(\text{N}_{\text{enc}}-1,\text{N}_{\text{dec}}-1)$.
+\end{comment}
+    \item The transformer encoder and decoder each contain $\text{N}_{\text{dec}} = \text{N}_{\text{enc}} = 6$ layers. During inference, the indexes of encoder's and decoder's layers are decided by the Combination Selection Policy, in a way such that: $E/D = \{\text{MIN}_{\text{enc / dec}},\ldots, \text{N}_{\text{enc / dec}}-1\}$, where $\text{MIN}_{\text{enc}} = \text{MIN}_{\text{dec}} =1$.
+    \item The corner-based prediction head outputs bounding box predictions, but the framework extracts the intermediate probability maps of size
+    $H' \times W'$ for the top-left and bottom-right corners.
+    \item For testing, we use the same search region size and other
+    tracking hyper-parameters as the original STARK-S configuration,
+    so that differences in performance can be attributed to depth
+    selection and uncertainty mechanisms.
+\end{itemize}
+
+Experiments are run on a single high-end GPU (e.g., NVIDIA ADA 6000). Where relevant, we report the average latency and energy savings in addition to \gls{GFLOPs} reduction.
+
+
+
+\section{Accuracy-Efficiency Trade-off: How skipping layers affects resource usage and accuracy}
+\label{sec: Acc-Eff_tradeoff}
+
+Before reporting tracking performance, we highlight an implicit but essential point: using fewer layers should, in principle, come at the cost of reduced accuracy performance. Therefore, this section delves into such evaluation, comparing the impact of \emph{shallower} layer combination (i.e., more aggressive layer skipping) on the accuracy of the tracking process.
+
+\subsection{Accuracy: Analyzing tracking performance by combination}
+\begin{comment}
+\begin{figure}[h!]
+    \centering
+
+    \begin{subfigure}[b]{0.45\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/combination_evaluation copy_A.png}
+        \caption{Mean IoU of selected combinations (averaged across datasets)}
+        \label{fig:combination_eval_copy_A}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.45\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/combination_evaluation copy_B.png}
+        \caption{Mean IoU of selected combinations compared across datasets}
+        \label{fig:combination_eval_copy_B}
+    \end{subfigure}
+
+    \caption{Comparison of IoU performance of selected depth combinations.}
+    \label{fig:combination_eval_copy}
+\end{figure}
+\end{comment}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/combination_scatter_connected_with_average.png}
+    \caption{Comparison of mean IoU performance of selected combinations: (E,D), where E and D are encoder and decoder indexes to truncate processing depth, respectively.}
+    \label{fig:combination_eval_copy}
+\end{figure}
+
+As shown by the plots depicted in figure \ref{fig:combination_eval_copy}, we ran an evaluation procedure with the goal of explicitly mapping each combination to its performance.
+
+This represents a crucial step in the empirical evaluation of our framework, as an unacceptable drop in (average) IoU for shallower combination of layers would invalidate the whole contribution, since it would almost never be convenient to opt for such options, no matter how more efficient they might be.
+
+\ref{fig:combination_eval_copy} thus compares the mean IoU obtained by performing the tracking procedure on a collection of sequences. In particular, we ran this experiment on the \emph{test} split of LaSOTthe and on\emph{validation} split of GOT10k, as the ground truths for the test split are not publicly available for the latter. Considering both datasets included in this research enables us to provide higher-fidelity results and better assess how these configurations behave under different visual conditions present in the two datasets. We chose to observe the results of this experiment in terms of mean IoU as it is the measure which most closely aligns with the metrics typically used for the two datasets in hand: \gls{AO} and \gls{AUC} (for GOT10k and LaSOT, respectively). For this experiment we selected five representative combinations: $(1,1), (2,2), (3,3), (4,4), (5,5)$ where the encoder depth specifies the memory features and the decoder depth controls the degree of prediction refinement.
+
+We decided to focus on these configurations for the following two reasons. First, symmetric pairs provide a more intuitive and easier to interpret sense of depth-dependent computational complexity, avoiding complex interactions between coarse feature encoding and deep refinement (or vice versa). Second, our objective is to evaluate the feasibility and impact of this adaptive approach, as opposed to micro-optimizing every hyper-parameter involved in the task.
+%\textcolor{red}{Such a secondary objective will be discussed in the appendix}
+\input{tables/comb_eval_fullDataSets}
+
+Inspecting the plot in \ref{fig:combination_eval_copy}, we can observe that \emph{on average} combination $(1,1)$, which corresponds to running one-third of the encoder and one-third of the encoder depths, achieves overall poor IoU. Still, the fact that shallowest combination of layers in our scope achieves $\text{mean}\ IoU > 0.67$ is promising, as we expect deeper configurations to perform better.
+As a matter of fact, we notice that combination $(2,2)$ (i.e., processing through half the layers both in encoder and decoder) already brings quite an improvement, achieving a more satisfactory $72\%$ mean IoU. Later and deeper combinations, instead show that we are close to the accuracy plateau, as the increase between combination $(2,2)$ and $(5,5)$, although monotonic, is limited. \ref{tab:combination_stats} provides in more details about the results depicted in \ref{fig:combination_eval_copy}.
+
+By inspecting the trend lines for the two datasets separately in \ref{fig:combination_eval_copy} and respective numerical values in \ref{tab:combination_stats} instead provides a more thorough inspection of the obtained results by differentiating the analysis for the two datasets. From it we can observe two main things:
+
+\begin{itemize}
+    \item GOT10k's \emph{validation} split leads to overall better tracking performance, consistently across all combinations. This is not surprising, as validation splits typically show better performance than test splits.
+    \item The most complex combination ($(5,5)$, i.e. running the whole transformer) yields slightly worse performance on LaSOT. This is likely due to a slight over-parametrization, which will instead be beneficial on particularly challenging sequences, though less frequent. This is a side benefit of an adaptive approach: the less confident we are on a prediction, the more likely it is to actually need more parameters, reducing the effect of the over-parametrization curse.
+\end{itemize}
+
+%\input{tables/comb_eval_new}
+
+\subsection{Efficiency: Measuring GFLOPs and Latency by combination}
+
+Another important aspect to consider is, quite intuitively, whether or not choosing different combinations actually improves the resource utilization and how much. What we expect to be able to conclude from the next test is that shallower combination of layers lead to fewer resources being used, as they will cause a more aggressive layer skipping. On the other hand, we expect to observe a raise in the resource utilization for more complex combination, reaching 100\% utilization in combination $(5,5)$ as it corresponds to processing through the whole transformer- i.e., what the baseline model STARK \emph{always} does.
+
+\begin{figure}[h!]
+\centering
+    \includegraphics[width = 0.8\linewidth]{figures/gflops_by_combination.png}
+    \caption{GFLOPs by combination. Combinations are sorted by increasing indexes (E,D), prioritizing the latter (e.g., (0,1) before (1,0)).}
+    \label{fig:gflops_by_comb}
+\end{figure}
+
+For this purpose, we ran \emph{profiling} for all combinations, aiming at registering how many floating point operations (i.e., \gls{GFLOPs}) each one implies. Optimizing this figure of merit is one of the main goals of this research, as being able to adaptively save computation based on the input is central towards the development of efficient, low-resource \gls{ML} solutions.
+
+
+However, another aspect to keep track of when evaluating resource usage is \emph{latency}, as time is an important resource too. Even though it could intuitively be stated that the two are positively correlated, therefore implicitly stating that minimizing one would imply minimizing the other, we should not take this for granted.
+
+
+%\begin{comment}
+    
+\begin{figure}[h!]
+\centering
+        \includegraphics[width = 0.7\linewidth]{figures/latency_by_combination.png}
+        \caption{Latency by combination. Combinations are sorted by increasing indexes (E,D), prioritizing the latter (e.g., (0,1) before (1,0)).}
+        \label{fig:latency_by_comb}
+\end{figure}
+%\end{comment}
+
+\begin{comment}
+\begin{figure}[h!]
+    \centering
+    \begin{subfigure}[]{0.45\linewidth}
+        \includegraphics[width = \linewidth]{figures/latency_by_combination.png}
+        \caption{Latency by combination, sorted by increasing indexes (E,D)}
+        \label{fig:latency_by_comb}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[]{0.45\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/latency_by_speed_ranking.png}
+        \caption{Latency by combination, sorted by latency}
+        \label{fig:latency_by_comb_ranked}
+    \end{subfigure}
+    \caption{Resource utilization by combination}
+    \label{fig:resource_util_by_comb}
+\end{figure}
+\end{comment}
+
+
+\ref{fig:gflops_by_comb}, \ref{fig:latency_by_comb} and \ref{fig:latency_by_comb_ranked} show three different plots, which help us analyze the resource utilization of each combination. By observing it, we can infer the following facts.
+
+\begin{enumerate}
+    \item The number of \gls{GFLOPs} is monotonically increasing based on the depicted order of the combination, which was hand-picked by sorting combinations in increasing order of encoder and decoder indices, prioritizing the latter.
+    \item The increase in amount of GFLOPs is linear with respect to the number of decoder layers when the number of encoder layers is fixed, but it \emph{steps} to higher values when incrementing the number of encoder layers. Hence, it is non-linear overall.
+    \item Latency, as depicted by \ref{fig:latency_by_comb}, is neither linear nor monotonic with respect to our ordering of combinations. It increases with the number of decoder layers processed (as expected) but then it drops back to lower values (e.g., from combination $(0,5)$ to $(1,0)$. This shows that latency depends more on the number of layers processed than on whether those are encoder's or decoder's.
+    \item \ref{fig:latency_by_comb_ranked} instead offers another view of latency trends. From that we can extract that latency does in fact depend on whether layers are encoder's or decoder's. Therefore we conclude that the most relevant aspect is the number of layers, and whther they are encoder's or decoder's matters only secondarily. 
+    \item Although encoder layers exhibit higher theoretical FLOPs—often exceeding the cumulative cost of several decoder layers—their latency is lower
+\end{enumerate}
+
+%\begin{comment}
+\begin{figure}[h!]
+        \centering
+        \includegraphics[width= 0.7 \linewidth]{figures/latency_by_speed_ranking.png}
+        \caption{Latency by combination. Instances are sorted by increasing value of latency.}
+        \label{fig:latency_by_comb_ranked}
+\end{figure}
+%\end{comment}
+
+A possible explanation for fact number~4 is that encoder layers rely on self-attention over the concatenated template and search tokens, which results in large but regular matrix multiplications that can be efficiently parallelized on the GPU. Decoder layers, instead, include both self-attention on object queries and cross-attention with the encoder output, leading to less regular memory access patterns and repeated reads from encoder features. For this reason, encoder layers tend to be heavier on FLOPs but relatively efficient in terms of latency, whereas decoder layers involve fewer FLOPs but can imply larger costs latency-wise.
+
+
+\begin{comment}
+\begin{figure}[h!]
+    \centering
+
+    \begin{subfigure}[b]{0.7\linewidth}
+    \includegraphics[width = \linewidth]{figures/gflops_by_combination.png}
+    \caption{GFLOPs by combination}
+    \label{fig:gflops_by_comb}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.7\linewidth}
+        \includegraphics[width = \linewidth]{figures/latency_by_combination.png}
+        \caption{Latency by combination}
+        \label{fig:latency_by_comb}
+    \end{subfigure}
+    \begin{subfigure}[b]{0.7\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/latency_by_speed_ranking.png}
+        \caption{Latency by combination, sorted by latency}
+        \label{fig:latency_by_comb_ranked}
+    \end{subfigure}
+    \caption{Resource utilization by combination}
+    \label{fig:resource_util_by_comb}
+\end{figure}
+\end{comment}
+
+\section{Evaluating the Heatmap-Based Uncertainty Proxy}
+\label{sec:exp_uncertainty}
+
+After measuring per-combination accuracy and validating that skipping computation by skipping deeper layers actually saves computation and time, we proceed with the following experiment.
+
+This experimental phase aims to validate the quality of $avg\_mass\_top\_k$ as the proposed proxy for confidence estimation.
+
+\begin{comment}
+Recall from
+Section~\ref{sec:method_uncertainty} that the heatmap-based uncertainty
+for frame $t$ is defined as
+\[
+    u_t = 1 - \frac{1}{2}
+    \left(
+    \text{mass}_{k}(\mathbf{H}^{tl}_t)
+    +
+    \text{mass}_{k}(\mathbf{H}^{br}_t)
+    \right),
+\]
+where $\mathbf{H}^{tl}_t$ and $\mathbf{H}^{br}_t$ are the normalized
+heatmaps for the top-left and bottom-right corners, and
+$\text{mass}_k(\cdot)$ is the probability mass concentrated in the
+top-$k$ pixels (in our experiments, $k=20$).
+
+\end{comment}
+
+%As previously discussed in chapter \ref{chap:method}, we use equation \ref{eq:avg_margins} to define our measure of confidence.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.7\linewidth]{figures/confidence_heatmaps_grid_CROP.png}
+    \caption{Instances of frames with different confidence scores and respective heatmaps}
+    \label{fig:placeholder}
+\end{figure}
+
+In chapter \ref{chap:method} we explained the measure of confidence that we chose. In this section, we explain the evaluation procedure that led to such choice. Then, in section \ref{sec:abla_confidence_metrics} we will also show ablation studies with the objective of performing a comparison with other possible measures of confidence (or uncertainty) and relative results.
+
+
+The first figure considered as a  candidate proxy of tracking performance was, as anticipated, \emph{average\_top\_k\_mass}, with \(k = 10\) (chapter \ref{chap:method}, eq. \ref{eq:avg_margins}). It accounts for the cumulative confidence mass in the predicted heatmaps. This is based on the intuition that a stronger, more confident, prediction will likely exhibit a denser heatmap around the predicted corners. On the contrary, the same intuition suggests that a more spread out heatmap of probability values is a symptom of uncertain inference.
+
+Therefore, we decide to perform the following experiments to validate our intuition:
+
+\begin{itemize}
+    \item \textbf{IoU-based analysis.} We compute Pearson correlation between the scalar $avg\_top\_k\_mass$ and the per-frame IoU (also a scalar) for selected values of $k$ between $1$ and $20$. A well-behaved
+    proxy should yield a positive correlation (i.e., higher confidence
+    when IoU is large) and a non-negligible magnitude.
+
+    \item \textbf{Loss-based analysis.} Similarly, we can correlate \(avg\_top\_k\_mass\)
+    with per-frame task loss. In this case a
+    \emph{negative} correlation is expected (lower confidence for
+    larger loss).
+
+    \item \textbf{Distributional properties.} We inspect the empirical
+    distribution of $avg\_top\_k\_mass$ across all frames. Studying the empirical distribution will enable us to more accurately choose thresholds for our uncertainty-driven tracking framework relying on informed reasoning rather than on our intuition alone. 
+\end{itemize}
+
+\subsection{Correlation with Tracking Quality}
+\label{sec:exp_uncertainty_correlation}
+
+\input{tables/correlation_table_slim}
+
+
+
+\begin{comment}
+In order to establish whether or not the intuition is accurate, we performed a correlation analysis to validate the hypothesis that such measure of confidence can confidently be used as a proxy of performance. 
+
+%Specifically, we choose \(IoU\) and \(Loss_{task}\) as our performance measures, leading therefore to evaluate the correlation of \emph{avg-top\(_{k}\)-mass} against the both of them. Intuitively, we expected to observe a positive correlation with \(IoU\) and a negative correlation with \(Loss_{task}\)
+
+Specifically, we chose \(IoU\) and \(Loss_{task}\) as our performance measures. We then carried out the analysis as follows.
+
+
+
+%As shown in table \ref{table:correlation_table_slim}, we are able to empirically conclude that \(avg\_mass\_top\_10\) is quite correlated both with IoU and Loss. In practice, we first of all care about the sign of the correlation coefficient, which is consistent with what we expected, being negative for the Loss and positive for the IoU. After this preliminary observation, we further not that however non-significantly large in absolute value the correlation with loss is,  avg\_mass\_top\_10 seems to have a non-negligible correlation with IoU, achieving a Pearson coefficient of +0.33 (table \ref{table:correlation_table_slim}. This is, as a matter of fact, the ground for our subsequent performance evaluation.
+\end{comment}
+\begin{comment}
+\subsection{Data Collection Procedure}
+\label{sec:exp_uncertainty_collection}
+
+To study the relationship between $u_t$ and tracking quality, we perform
+an offline analysis on the GOT-10k validation split.
+
+\begin{enumerate}
+    \item We run a \emph{fixed} high-complexity configuration
+    (e.g., $(E,D) = (5,5)$ or $(6,6)$) on each sequence, without any
+    dynamic policy.
+
+    \item For each frame, we record:
+    (i) the predicted bounding box,
+    (ii) the ground-truth box,
+    (iii) the two corner heatmaps, and
+    (iv) the derived uncertainty $u_t$.
+
+    \item We compute per-frame IoU and, optionally, per-frame loss
+    terms such as GIoU loss.
+
+    \item The resulting dataset is stored as a table containing, for
+    each frame, the sequence identifier, frame index, $u_t$, IoU,
+    and any additional statistics needed for analysis.
+\end{enumerate}
+
+This produces tens of thousands of annotated frames, spanning a wide
+range of target sizes, motion patterns, occlusions, and background
+complexity.
+
+\end{comment}
+
+\begin{comment}
+\begin{itemize}
+    \item \textbf{IoU-based analysis.} We compute Pearson correlation between $avg\_top\_k\_mass$ and the per-frame IoU for selected values of $k$ between $1$ and $20$. A well-behaved
+    proxy should yield a positive correlation (i.e., higher confidence
+    when IoU is large) and a non-negligible magnitude.
+
+    \item \textbf{Loss-based analysis.} Similarly, we can correlate \(avg\_top\_k\_mass\)
+    with per-frame task loss. In this case a
+    \emph{negative} correlation is expected (lower confidence for
+    larger loss).
+
+    \item \textbf{Distributional properties.} We inspect the empirical
+    distribution of $avg\_top\_k\_mass$ across all frames. Studying the empirical distribution will enable us to more accurately choose thresholds for our uncertainty-driven tracking framework relying on informed reasoning rather than on our intuition alone. 
+\end{itemize}
+\end{comment}
+
+
+\ref{table:correlation_table_slim} shows the Pearson correlation coefficients resulting from the IoU-based and Loss-based correlation analysis, performed as described above on both the datasets. From it we are able to empirically conclude that \(avg\_mass\_top\_10\) is quite well correlated both with IoU and Loss. In practice, we first of all care about the sign of the correlation coefficient, which is consistent with what we expected, being negative for the Loss and positive for the IoU. After this preliminary observation, we further notice that although the absolute value of the correlation coefficient with loss is not very large,  avg\_mass\_top\_10 seems to have a non-negligible correlation with IoU, achieving a Pearson coefficient of +0.33 (table \ref{table:correlation_table_slim}. This is, as a matter of fact, the ground for our subsequent performance evaluation.
+
+As indicated in section \ref{sec:method_uncert_from_heatmaps} we refer to the measure of confidence as $c_t$, where the footnote $t$ refers to the \emph{time} index of a frame.
+
+%\textcolor{red}{The discussion of alternatives to this approach will be presented in the form of an ablation study in section ///////}
+
+\subsection{Empirical Distribution of Confidence Values}
+\label{sec:exp_uncertainty_thresholds}
+\begin{figure}
+    \centering
+    \includegraphics[width=1.0\linewidth]{figures/confidence_distribution_analysis_top10.png}
+    \caption{Empirical distribution of confidence score: Average Top 10 Mass. Plots show confidence score empirical frequency (left) and cumulative distribution (right) measured on GOT10k and LaSOT datasets.}
+    \label{fig:top10}
+\end{figure}
+
+As anticipated above the empirical analysis of how confidence distributes across frames can guide us in the design of thresholds and
+decision rules for the policy for confidence-driven tracking. In particular, we can inspect quantiles of $c_t$'s empirical cumulative distribution to choose thresholds that roughly partition frames into ``easy'', ``medium'' and ``hard'' categories.
+
+\begin{comment}
+\begin{itemize}
+    \item Inspect quantiles of $c_t$ to choose thresholds that roughly
+    partition frames into ``easy'', ``medium'' and ``hard'' categories.
+
+    \item Identify ranges of $c_t$ where \textcolor{red}{reducing depth has limited
+    impact on IoU, suggesting safe regions for aggressive computation
+    savings. Explain better this point}
+
+    %\item Study failure modes where $c_t$ is overly optimistic
+    %(low uncertainty but poor IoU), which can be useful to refine the
+    %policy or augment the proxy with additional signals.
+\end{itemize}
+\end{comment}
+
+%These insights guide the initialization of heuristic policies, which can later be refined by grid search or validation on held-out sequences.
+
+For this reason, we conducted experiments to compute the frequency of frames within small confidence intervals (bins) and used these frequencies to determine the corresponding empirical cumulative distribution, shown in figure \ref{fig:top10}. However we immediately note how the distribution is too skewed towards high values and, coherently, the empirical cumulative distribution function is almost vertical. This is very likely due to $k = 10$ being too large, causing almost every value to be really close to $1$. As this would lead to a difficult definition of confidence thresholds, we choose to disregard this value of $k$ and instead opt for the far more intuitive $k = 3$.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=1.0\linewidth]{figures/confidence_distribution2/confidence_distribution_analysis2 copy.png}
+    \caption{Empirical distribution of confidence score: Average Top 3 Mass. Plots show confidence score empirical frequency (left) and cumulative distribution (right) measured on GOT10k and LaSOT datasets.}
+    \label{fig:conf_distrib}
+\end{figure}
+
+As a consequence, we ran the same empirical distribution analysis for avg\_top\_k\_mass for $k = 3$ and obtained the plots depicted in \ref{fig:conf_distrib}. These plots offer a nicer prospective, which is a promising lead for threshold tuning.  
+
+From the plots shown in figure \ref{fig:conf_distrib}, we can thus observe a couple interesting facts.
+
+\begin{itemize}
+    \item First, we observe that the empirical distribution is right-skewed, with confidence scores $c_t$ concentrated around relatively high values, approximately 0.88. This indicates that the model assigns high confidence to a large fraction of frames, which suggests a potential tendency toward overconfidence.
+    %\item Second, we notice that mean and median are very close, coherently with the plot almost resembling a normal distribution
+    \item Secondly, we notice that the values are quite concentrated around the mean, thus causing the cumulative distribution function to quickly grow towards 1.
+\end{itemize}
+
+
+%\input{tables/thresholds}
+\input{tables/quantiles}
+
+In table \ref{tab:quantiles} we report the summary statistics which quantitatively describe the confidence \(c_t\) behavior across the two selected datasets. 
+
+As a first approach for policy design, we decide to opt for a \emph{Threshold}-based policy, with a \emph{low} and a \emph{high} thresholds. They will be used by the policy as confidence bounds to choose between three possible combinations: \emph{easy/medium/high}-complexity. Then, the possibility of introducing a more finely grained separation of confidence scenarios will be explored a-posteriori.
+
+Before proceeding with threshold selection, however, we should clarify what follows:
+
+\begin{itemize}
+    \item The lower the \emph{high} threshold is, the more frequently the \emph{easiest} combination will be employed
+    \item The lower the \emph{low} threshold is, the less frequently the \emph{most complex} combination will be used
+    \item The larger the difference between the two thresholds, the more frequently the \emph{medium}-complexity combination will be used
+\end{itemize}
+
+Upon this observation, we define the thresholds following the following rationale:
+
+\begin{tcolorbox}[colback=black!5,colframe=black!50!black]
+\textit{
+On the one hand, we aim at limiting the usage of the most complex combination to really complex frames, on the other hand we would like not to degrade performance more than an acceptable amount. Hence, we will define thresholds aimed at maximizing the usage of the medium-complexity combination and limiting instead the most complex and easiest one. In particular, we prefer to limit the former more than the latter, following of our observation on over-parametrization.
+}
+\end{tcolorbox}
+
+Building on the analysis reported in Table \ref{tab:quantiles}, we now proceed to define the \emph{high} and \emph{low} uncertainty thresholds. The quantile statistics offer a principled basis for selecting representative cutoff values. Accordingly, we propose the following values for the two thresholds.
+
+\begin{itemize}
+    \item \textbf{Low threshold:} \(c_t\) = 0.81 -- 10-th percentiles
+    \item \textbf{High threshold: } \(c_t\) = 0.934 -- 85-th percentile
+\end{itemize}.
+
+This will lead to the usage of the complex combination being restricted to extremely difficult frames, whereas the shallowest one will be used slightly more. The medium-complexity combination, instead, will be used most of the times, aligning with our rationale.
+
+
+As far as combination choice is concerned, instead, we consider \ref{fig:combination_eval_copy_A} and choose the following combinations:
+
+\begin{itemize}
+    \item \textbf{Easy combination:} $(2,2)$: running half of the transformer 
+    \item \textbf{Medium combination: } $(3,3)$: running two-thirds of the transformer 
+    \item \textbf{Complex combination: } $(5,5)$: running the whole transformer (same as STARK baseline)
+\end{itemize}.
+
+\begin{comment}
+\section{Fixed-Depth Early-Exit Subnetworks}
+\label{sec:exp_fixed_depth}
+
+The second group of experiments evaluates the quality of subnetworks
+obtained by truncating the encoder and decoder at fixed depths.
+The goal is to answer the following questions:
+
+\begin{itemize}
+    \item How much accuracy is lost when running UncL-STARK at a given
+    reduced depth compared to the full-depth baseline?
+
+    \item How does this loss compare to the corresponding reduction in
+    computational cost?
+
+    \item Are some depth configurations clearly dominated (lower accuracy
+    and higher cost) and therefore not worth considering?
+\end{itemize}
+
+\end{comment}
+
+\section{Evaluating Tracking Performance}
+\label{sec: exp_fixed_depth}
+
+In this section we present and discuss the results of the evaluation step concerning our novel adaptive tracking approach.
+
+\subsection{Experimental Protocol}
+\label{sec:exp_experimental_protocol}
+
+As evidenced in \ref{sec:exp_metrics} the two metrics usually employed for the dataset at test are different. However, both are strictly related to \(IoU\) (see chapter \ref{chap:background}). Hence we will also evaluate performance referring to such metric.
+
+Then, in order to carry out our experiment, we must select the \emph{validation} split of GOT10k dataset and the \emph{test} split of the LaSOT dataset. The reason for this choice lays in GOT10k not making test's split ground truths publicly available. %As a consequence, only the overall comparison carried out in section \ref{sec:overall_comparison} will present performance on test data. 
+ 
+
+\begin{algorithm}[t]
+\begin{algorithmic}[1]
+
+\FOR{each frame with estimated confidence $c_t$}
+
+    \IF{$c_t < \text{low\_threshold}$}
+        \STATE \textbf{return} complex\_combination \hfill \quad \text{\# difficult frame}
+    \ELSIF{$c_t > \text{high\_threshold}$}
+        \STATE \textbf{return} easy\_combination\hfill \quad \text{\# easy frame}
+    \ELSE
+        \STATE \textbf{return} medium\_combination \hfill \quad \text{\# medium difficulty frame}
+    \ENDIF
+
+\ENDFOR
+
+\caption{Threshold-based Combination Selection Policy}
+\label{algo:nahive_policy}
+\end{algorithmic}
+\end{algorithm}
+
+
+The policy that we use to test whether such an adaptive approach to tracking can effectively improve the tracking accuracy-efficiency trade-off is a rather nahïve policy that simply uses the two thresholds defined above to decide whether to use an \emph{easy, medium or} \emph{complex} combination. Such policy, which we call ``Threshold-based Policy'' is synthetically represented in algorithm \ref{algo:nahive_policy}. The combinations used (easy, medium, complex) are the ones listed above, in section \ref{sec:exp_uncertainty_thresholds}.
+
+
+
+%\subsection{Experimental Protocol}
+\label{sec:exp_fixed_protocol}
+
+\begin{algorithm}[t]
+\begin{algorithmic}[1]
+
+\FOR{each sequence $\mathcal{S}$ in the validation splits of GOT10k and LaSOT}
+
+    \STATE Track $\mathcal{S}$ using baseline STARK and record the frame-wise IoU (and task Loss).
+
+    \STATE Load UncL-STARK and perform adaptive tracking on $\mathcal{S}$, 
+           using the predefined thresholds and policy.
+
+    \STATE Obtain the adaptive tracking results, where the transformer 
+           dynamically and in a feedback-driven fashion selects different 
+           combinations.
+
+    \STATE Collect the resulting time-series comparing baseline and adaptive behaviour.
+
+    \STATE Evaluate, for $\mathcal{S}$, the IoU drop 
+           (typically correlated with increased task loss) 
+           and the \gls{GFLOPs} reduction achieved by the adaptive tracker.
+
+\ENDFOR
+
+\end{algorithmic}
+\caption{Evaluation of Baseline Tracker vs.\ UncL-STARK Adaptive Tracking over GOT10k and LaSOT sequences}
+\label{algo:baseline_vs_adaptive_tracking}
+\end{algorithm}
+
+
+Next, we define the testing procedure exemplified in algorithm \ref{algo:baseline_vs_adaptive_tracking}. In particular:
+
+\begin{itemize}
+    %\item For a given sequence, track it using baseline STARK and record average IoU (\textit{effectively coinciding with \gls{AO}}
+    \item Tracking with baseline (STARK) will return a frame-wise sequence of combination used, which in this case is trivially always the full transformer, a frame-wise sequence of IoU. We additionally included a frame-wise series of task loss, to track its behaviour as well.
+    %\item Then, load the novel UncL-STARK and perform \emph{adaptive-}tracking on the same exact sequence, with the pre-defined thresholds and the pre-determined policy.
+    \item The adaptive tracking step will yield similar results to those returned by the baseline tracking, but with the crucial difference that now the transformer will \emph{dynamically} and in a \emph{feedback}-driven way switch between different combinations, thus improving the accuracy-efficiency trade-off.
+    \item The result will be a collection of time-series that compare the performance of the baseline tracker with our uncertainty-based adaptive one.
+    \item The comparison is made in terms of IoU drop (consistent with an increase in task Loss) and \gls{GFLOPs} improvement. 
+\end{itemize}
+
+
+
+\subsection{Adaptive Tracking Results}
+In this subsection we will observe and discuss a small collection of results performed following the protocol defined above. More in detail, examining them from top to bottom, the plots will show:
+
+\begin{enumerate}
+    \item Progression of baseline (blue) and adaptive (red) tracking frame-wise IoU;
+    \item Progression of baseline (blue) and adaptive (red) tracking frame-wise task Loss;
+    \item Progression of combination complexity, showing where the policy determines switches in the combination to be used;
+    \item Progression of the uncertainty scalar estimator $c_t$, with \textbf{arbitrarily-selected thresholds} depicted on the plot.
+\end{enumerate}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/time_series/fullRange_0.81_0.934_got/GOT-10k_Val_000006_timeseries.png}
+    \caption{One example of sequence where adaptive tracking significantly underperformed the baseline. Plots show IoU and loss comparison between baseline and adaptive trackers; combination switching and varying cost in terms of GFLOPs.}
+    \label{fig:underperformant}
+\end{figure}
+
+
+In figure \ref{fig:underperformant} we can observe a very clear example of how our model can under-perform the constant-depth baseline. In particular, that image shows the result of our comparison on a sequence extracted from GOT10k dataset for which our adaptive tracker exhibits a IoU drop of almost 8\%. This is likely due to our measure of confidence not really being representative of the model expected performance. In other words, this examples shows that higher confidence doesn't always imply good performance. On the other hand, however, the performance drop is not monotonic and, if we inspect the time-series at the top of the plot, we can see that the error vanishes after reaching its maximum. This is a great news for us, as it proves that the whole tracking process is not easily affected by temporary loss in accuracy caused by the dynamic approach.
+
+
+In addition to the quite relevant drop in performance, though apparently rare given the satisfactory average performance we will show in section \ref{sec:overall_comparison}, we also notice that a more advanced policy could possibly have led to better performance. This is based on the observation that the tracking accuracy seems to start degrading close to  the point where the confidence score $c_t$ is more volatile around the low threshold. This insight indicates that adopting a more advanced policy (e.g., based on a sliding-window average or on volatility rather than just instantaneous values) could be beneficial.
+
+\begin{comment}
+\begin{figure}[t]
+    \centering
+
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/time_series/fullRange_0.81_0.934_got/GOT-10k_Val_000017_timeseries.png}
+        \caption{Example of adaptive tracking on a sequence from GOT10k with little, yet noticeable drop in IoU performance}
+        \label{fig:little_drop}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/time_series/fullRange_0.81_0.934_got/GOT-10k_Val_000031_timeseries.png}
+        \caption{Example of adaptive tracking on a sequence from GOT10k with completely negligible drop in IoU performance}
+        \label{fig:no_drop}
+    \end{subfigure}
+
+    \caption{Two more examples of adaptive vs. baseline tracking IoU performance - Efficiency trade-off on GOT10k sequences. Plots show IoU and loss comparison between baseline and adaptive trackers; combination switching and varying cost in terms of GFLOPs.}
+    \label{fig:two_timeseries}
+\end{figure}
+\end{comment}
+
+\begin{figure}[t]
+    \centering
+
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[alt={Adaptive tracking on a GOT10k sequence with a small but noticeable IoU drop compared to the baseline},width=\linewidth]{figures/time_series/fullRange_0.81_0.934_got/GOT-10k_Val_000017_timeseries.png}
+        \caption{Example of adaptive tracking on a sequence from GOT10k with little, yet noticeable drop in IoU performance}
+        \label{fig:little_drop}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[alt={Adaptive tracking on a GOT10k sequence with negligible IoU drop compared to the baseline},width=\linewidth]{figures/time_series/fullRange_0.81_0.934_got/GOT-10k_Val_000031_timeseries.png}
+        \caption{Example of adaptive tracking on a sequence from GOT10k with completely negligible drop in IoU performance}
+        \label{fig:no_drop}
+    \end{subfigure}
+
+    \caption{Two more examples of adaptive vs. baseline tracking IoU performance - Efficiency trade-off on GOT10k sequences. Plots show IoU and loss comparison between baseline and adaptive trackers; combination switching and varying cost in terms of GFLOPs.}
+    \label{fig:two_timeseries}
+\end{figure}
+
+On the other hand, in figure \ref{fig:two_timeseries} we observe two new instances. In particular plot \ref{fig:little_drop} shows an example of tracking sequence in which our framework shows its beneficial contribution. In \ref{fig:little_drop}, the adaptive tracker does indeed perform slightly worse than the baseline (2.01\% IoU performance drop), but that comes with the benefit of substantial resource-wise gains.
+
+Figure \ref{fig:little_drop} is interesting also because it gives a nicer opportunity to see the switching mechanism in action. In particular, the \textcolor{red}{red} areas show frames (or sequences of frames) for which the model used the \emph{complex} policy, based on the value of $c_t$ on the previous frame. Interestingly enough, however, we see that the model employs the easy combination (\textcolor{blue}{blue} areas) for a good part of the sequence, but shows very frequent switches as a consequence of the confidence value ``bouncing'' around the high threshold. This could once again be improved with a more stable policy. 
+
+
+On the right hand side, instead, figure \ref{fig:no_drop} shows a plot for which our framework performed almost as good as the baseline with the two performance time-series being almost perfectly aligned (we indeed observe only a 0.20\% drop in IoU), while saving a significant amount of resources for almost the whole sequence. This underlines the high potentiality of UncL-STARK as a robust, uncertainty-driven adaptive tracker.
+
+
+Summing up these results, we can say that our novel framework is able to deliver competitive performance while significantly lowering the amount of \gls{GFLOPs}. Interestingly enough, there are instances where the model is under-performing, leaving room for improvement, as well as instances in which the model is greatly beneficial, incurring in minimal performance loss for a lighter resource usage.
+
+This sheds light on the diversity of tracking data and, coherently with that, the variability in input difficulty, justifying the adaptive approach compared to instead a static, uninformed one.
+
+%In the next section, section \ref{sec:overall_comparison}, we will show overall results which extensively evaluate our framework's performance to provide more reliable results, since obtained on larger amounts of data.
+
+Next, we present overall results by comparing the adaptive tracker to the baseline on sequences unseen during training, on both datasets and aggregating performance results, in order to provide a systematic and more informative evaluation.
+
+
+\begin{comment}
+    
+\subsection{Accuracy--Efficiency Trade-offs}
+\label{sec:exp_fixed_tradeoffs}
+
+By comparing rows in the fixed-depth table, we can characterize the
+trade-off curve between accuracy and computational cost.
+
+Typical patterns we expect and verify empirically include:
+
+\begin{itemize}
+    \item A \emph{steady improvement} in AO and SR as depth increases,
+    with diminishing returns beyond a certain point (e.g., between
+    $(4,4)$ and $(6,6)$).
+
+    \item Depth configurations that are Pareto-optimal, i.e., any attempt
+    to reduce cost significantly below a given point leads to a noticeable
+    drop in AO.
+
+    \item Configurations that are strictly dominated and can be discarded
+    when designing adaptive policies.
+\end{itemize}
+
+These experiments justify the choice of a small set of representative
+complexity levels (e.g., ``simple'', ``medium'', ``complex'') used by
+the adaptive policies in the next section.
+
+
+\end{comment}
+
+% TO BE CONTINUED...
+
+
+\begin{comment}
+\subsection{Threshold and Policy Design}
+\label{sec:T_and_Pol_design}
+
+So far, we have discussed early results which have been obtained by manually selecting thresholds and using a nahïve policy. However, it is deemed important to discuss the improvement potential of more sophisticated policies, as well as tuned or calibrated thresholds.
+
+With this purpose in mind, this section discusses a range of such adaptations, evaluating their impact on performance.
+
+Section \ref{sec:exp_uncertainty_thresholds} analyses empirical distribution of confidence score $c_t$ and its empirical cumulative distribution function. The information such plots provide is how confidence is distributed in the datasets, allowing for informed guesses over the thresholds values (as already underline by section \ref{sec:exp_uncertainty_thresholds}).
+
+Therefore, we provide a deeper inspection of the impact of different thresholds on the adaptive tracking behaviour and consequent performance.
+
+/////////// Plots //////////////
+
+\end{comment}
+
+%\section{Overall comparison: UncL-STARK vs STARK}
+\label{sec:overall_comparison}
+
+%The previous section showed examples of the results we obtained by comparing our framework to the reference baseline, however in order to draw conclusion we necessitate of more extensive evaluation. 
+%Hence, we now proceed and compare the performance of our framework with its baseline, evaluating potential benefits and caveats of our approach. 
+Indeed, the goal we aim to fulfill with this research and its results is proving the feasibility of a \emph{feed-back}-driven, \emph{uncertainty}-aware and architecture-preserving layer-skipping approach to object tracking and showing the gains it could bring in terms of relative performance, given a baseline.
+
+As discussed above \ref{sec:exp_metrics}, we will refer to the following evaluation metrics:
+
+\begin{itemize}
+    \item AO: Average Overlap, as it is the main metric commonly used for GOT10k's dataset;
+    \item AUC: Area Under Curve, as it is the main metric commonly used for LaSOT dataset;
+    \item IoU: As it is a common metric in tracking and it is the basis for the definition of the previously mentioned metrics, hence being strictly correlated with them.
+\end{itemize}
+
+\input{tables/GOT_Overall_final}
+
+\ref{tab:got10k_adaptive_baseline_full_final} shows the detailed results of our evaluation on dataset GOT10k's \emph{val} split. In particular we point out that we reported results both with and without outliers, which we define and explain below.
+
+\ref{tab:got10k_adaptive_baseline_full_final} and \ref{tab:lasot_adaptive_baseline_full_final} show the detailed results of our evaluation on dataset GOT10k's \emph{val} split and LaSOT's \emph{test} split. In particular, we point out that we reported both with and without outliers. In the evaluation we performed, Outliers are defined as sequences in which the adaptive model’s relative performance diverges substantially from its average behavior—either performing much worse or unusually better than the baseline.
+
+From the existence of such outliers, we can infer two main facts:
+
+\begin{itemize}
+    \item The presence of negative outliers, i.e. those sequences for which the model performs unusually worse than the baseline, proves that the model, though achieving good performance overall, still has room for improvement. For instance, such a divergence from baseline accuracy is likely due to wrong threshold's setting, suggesting that other approaches (such as, for example, dynamic threshold adjustment) could be explored.
+    \item On the other hand, the presence of positive outliers, shows that the layer skipping approach can sometimes effectively solve the problem of over-parametrization, acting as an implicit regularization factor. In other words, this fact suggests that for some instances, using less model complexity may even lead to \emph{better} results, rather than degrading performance. 
+\end{itemize}
+
+A brief discussion of outlier sequences can be found in appendix \ref{chap:appendix_a}.
+
+
+Besides that, by looking at the comparison of average performance in \ref{tab:got10k_adaptive_baseline_full_final} we can clearly conclude that our model is, on average, less accurate than the baseline. This conclusion is consistent with what we expected, as it is intuitive that using shallower combination of transformer layers will tend to degrade performance (and only in some rather infrequent instances, produce \emph{positive} outliers). 
+
+In addition to the drop in accuracy performance, \ref{tab:got10k_adaptive_baseline_full_final} also shows that by employing our adaptive approach we are able to save close to a 12\% factor in the amount of \gls{GFLOPs}, roughly 7\% in latency and above 4.0\% in GPU-related energy usage.
+Therefore, the results are deemed satisfactory, as the performance degradation being significantly lower than 0.5\% and the efficiency being notably improved across all of most interesting efficiency metrics (GFLOPs, latency and energy) clearly represent a favorable trade-off between accuracy and efficiency.  
+
+
+\input{tables/LaSOT_Overall_final}
+
+\ref{tab:lasot_adaptive_baseline_full_final} shows the same comparison performed on the LaSOT dataset, instead. From there, we can mostly draw the same conclusions, except the fact that in this dataset the presence of positive outliers appears to be more relevant, as the mean-IoU drop is negative. Still, considering the reference metric used for the LaSOT dataset, \gls{AUC}, the performance is lower, scoring a 0.17\% drop with larger resource usage savings than on GOT10k (~9\% latency reduction, 10.8\% energy savings). In this case, too, the average accuracy drop is below 0.5\%, thus proving the adaptability of the presented framework even to longer sequences, typical of this dataset. This aspect in particular provides us the empirical evidence to state that choosing shallower combination of layers (i.e., skipping deeper layers) for some input frames does not degrade the tracking process to the point that the tracker loses track of the object being tracked, at least not on average. This is a really important conclusion, which ultimately and quite confidently proves our assumption of temporal consistency among frames.
+
+
+
+
+\section{Ablation study}
+\input{tables/ablation_33_fixed_all_got}
+
+In this section we discuss some ablation studies we performed to further test our framework. In particular, the results that follow will show how slightly different approaches perform, either proving our claim and the benefits of our work or suggesting opportunities for further developments on the basis this work lays down. We perform this ablative exploration using GOT10K's validation split.
+
+
+\subsection{Effectiveness of Policy}
+\label{sec:policy_really_needed}
+
+The most important question we aim to answer with this ablation study is, first of all, whether or not the use of such framework is actually beneficial to the tracking scenario. Hence, the analysis we decide to perform in order to answer such question is detailed as follows:
+
+
+\begin{itemize}
+    \item The policy aims at optimizing the trade-off between accuracy and efficiency, leveraging a confidence metric to leverage variable frame difficulty and exploiting temporal consistency. To work, it relies on robust performance of the underlying network.
+    \item A potential pitfall of such approach could be given by the network being so robust that it naturally achieves equivalent results without requiring the use of a policy.
+    \item Therefore, we analyze tracking performance simply using raw combination, disregarding the more informed, confidence-guided, policy
+    \item This will enable us to compare the results of a more elaborate approach with the nahïve one, with the latter simply relying on network robustness.
+\end{itemize}
+
+In this context, we provide the results of such an analysis in table \ref{tab:ablation_33_fixed_all}. The table shows the tracking performance obtained when simply using combination $(3,3)$ on GOT10k, regardless of any insight on confidence or any policy decision. The obtained results are presented in \ref{tab:ablation_33_fixed_all}. Comparing them in terms of AO (reference metric for GOT10k) with results from the same evaluation performed using our adaptive approach, reported in \ref{tab:got10k_adaptive_baseline_full_final} above, we can draw the following conclusions:
+
+\begin{enumerate}
+    \item The outlier-inclusive AO (i.e., computed over all sequences and therefore the relevant metric for model evaluation) is more than four times worse than that obtained with the adaptive policy. This indicates that the naïve fixed-combination approach produces substantially more negative outliers, resulting in overall worse performance.
+    \item Secondly, we notice that even disregarding the presence of negative outliers, the average performance still degrades.
+\end{enumerate}
+
+Results shown in table \ref{tab:ablation_33_fixed_all} prove that even for the combination which is most likely to achieve the same performance as our framework, as it leads to a similar improvement in efficiency (12.6\% GFLOPs saved against the 12\% of our adaptive framework), the policy-based adaptive approach still achieves a better trade-off, by saving almost the same amount of computation at a significantly more contained cost in terms of accuracy.
+
+Our ablation study does not take into account other combinations as these results imply that every other combination would either cause a smaller efficiency gain or a worse accuracy drop, hence allowing us to successfully prove that the adaptive framework achieves a notable better trade-off than static network distillation,  thus concluding this phase of the ablation study.
+
+In conclusion, we point out that even if there existed a way to nahïvely obtain the same performance as with the policy, then using that approach as a basis to then apply the policy would still be better. In other words, if we had found that combination $(3,3)$ led to an accuracy drop as low as our framework's (or better) while leading to the same (or better) savings in terms of efficiency, then using that combination as the most complex one in our $3$-valued policy logic would still have led to a better trade-off. This is a direct consequence of the policy exploiting confidence to ``take the best of both worlds'' and minimize  resource utilization when possible, always allowing for a more flexible and input-guided approach.
+
+
+
+\subsection{Benefits of Random-Depth training with Knowledge Distillation}
+
+%\input{tables/ablation_rdKD}
+
+\begin{figure}[t]
+    \centering
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[alt={Mean IoU for selected combinations before Random Depth and Knowledge Distillation finetuning, shown for GOT10k, LaSOT, and their average},width=\linewidth]{figures/ablation/ep500_combination_scatter_connected_with_simple_average.png}
+        \caption{Mean IoU for selected combinations \emph{prior to} running Random Depth + Knowledge Distillation finetuning. Results show performance for the two different datasets and their average.}
+        \label{fig:abla_rd_comb_eval_ep500}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[alt={Mean IoU for selected combinations after Random Depth and Knowledge Distillation finetuning, shown for GOT10k, LaSOT, and their average},width=\linewidth]{figures/combination_scatter_connected_with_average.png}
+        \caption{Mean IoU for selected combinations \emph{after} running Random Depth + Knowledge Distillation finetuning. Results show performance for the two different datasets and their average.}
+        \label{fig:abla_rd_comb_eval_525}
+    \end{subfigure}
+    \caption{Comparison of average performance for selected combinations before and after Random Depth + Knowledge Distillation finetuning on GOT10k and LaSOT (with average).}
+    \label{fig:abla_rd_comb_eval}
+\end{figure}
+
+Secondly, we provide another ablation study that investigates whether or not the Random Depth + Knowledge Distillation finetuning step we performed effectively improves model's performance and robustness to varying depth.
+
+Although the relevance of random-depth and knowledge distillation is quite intuitive, we deem inappropriate give that for granted for the scope of this research. As a matter of fact, such finetuning step adds one step to the process of implementing the proposed framework, hence it needs to be properly justified before being adapted as part of the proposed contributions.
+
+% ============== TABLE ===============
+\begin{comment}
+\ref{tab:got10k_ablation_rd_kd} shows the results obtained by running adaptive tracking on GOT10k's validation split using a non-fine-tuned version of the model, hence not trained for robustness to depth variation. To perform such evaluation, we used the same collection of combinations and the same thresholds used for the previous evaluations of tracking performance.
+
+By inspecting that table, we can observe that using our adaptive approach on the baseline, not fine-tuned, version of the model would indeed lead to a terrible drop in accuracy performance.
+
+Interestingly enough, we observe that the utilization percentages of each combination are far from the quantiles being used (as explained in \ref{sec:exp_uncertainty_thresholds}) for the threshold setup. This leads to one conclusion: the non-fine-tuned model is, on average, less confident than the fine-tuned one, resulting in larger usage of the complex combination. 
+\end{comment}
+
+\ref{fig:abla_rd_comb_eval} shows a comparison of average performance across selected combinations, exactly like section \ref{fig:combination_eval_copy}. In particular, \ref{fig:abla_rd_comb_eval_ep500} shows the mean IoU that we obtain for the selected combinations prior to performing the finetuning step employed in our proposed method (\ref{sec:method_training}). \ref{fig:abla_rd_comb_eval_525} instead shows the same result as in \ref{fig:combination_eval_copy}, which are the mean IoU values for the same combinations after applying the proposed finetuning process.
+
+From those figures we can immediately conclude that average accuracy significantly improved for shallower combinations, quite consistently among them. Deeper combinations, instead, observed a smaller, yet positive, improvement. For instance, the performance of combination (3,3) was improved of roughly 17.7\% from an average (\textcolor{green}{green} line) of 0.62 to an average of 0.73 thanks to such finetuning. 
+
+Furthermore, coherently with our expectations, random-depth and knowledge distillation aligned the performance of shallower combinations to that of deeper ones, enhancing the quality of depth-truncated predictions, thus yielding an overall gain in robustness. 
+
+\subsection{Other confidence or uncertainty metrics}
+\label{sec:abla_confidence_metrics}
+
+As discussed in section \ref{sec:heatmap_uncertainty}, we use $avg\_mass\_top\_k$ with $k=3$ as our confidence proxy estimator. However, we repeat that such a choice was primarily based on intuition, though later supported by empirical evidence, as presented in section \ref{sec:heatmap_uncertainty}.
+
+
+Still, we deem appropriate the more extensive experimentation of different metrics to estimate confidence, which may lead to better performance. Also, with this opportunity, we will extend such evaluation to metrics that measure uncertainty rather than confidence, and test them too.
+
+%\input{tables/ablation_conf_metrics}
+\input{tables/abla_conf_algo}
+
+Based on this principle, then, we perform our third ablation study, which aims at comparing the expected relative performance obtained using different ways to estimate the level of confidence, as opposed to $avg\_mass\_top\_3$.
+
+First of all, it must be made clear that ahead of running this experiment we took care of the following challenges:
+
+\begin{itemize}
+    \item Using different metrics requires re-calibrating the thresholds for each one of them, as different metrics will almost certainly have different numerical values.
+    \item Threshold-based behavior needs to be inverted for metrics that measure \emph{uncertainty} rather than \emph{confidence}. 
+\end{itemize}
+
+To ensure that both confidence-based and uncertainty-based indicators can be used consistently within the same adaptive policy, for each evaluated metric we ran a quick calibration phase with the purpose of obtaining the empirical distribution, deriving the quantiles. Then, as confidence and uncertainty have opposite semantics, policy's behaviour must be updated to reflect that.
+
+%\input{tables/abla_conf_algo}
+
+Algorithm \ref{alg:conf_ablat} shows a more detailed examples of how this ablation experiment took place.
+
+\input{tables/ablation_conf_metrics}
+
+
+The results of this procedure are shown in table \ref{tab:conf_ablation_overall}. From them we can observe a couple interesting facts, such as the fact that the metric we intuitively chosen does not lead to the best tracking performance. Indeed, $avg\_spatial\_variance$ leads to the highest IoU accuracy of 0.726975 (0.64\% drop with respect to baseline).
+
+Furthermore, the proposed experiment supports the intuition that uncertainty-based metrics tend to yield higher accuracy than confidence-based ones, as the uncertainty metrics consistently achieve higher accuracy in the plot. Nevertheless, this observation may be specific to the evaluated setting and may not generalize.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/ablation/ablation_iou_vs_flops_pareto.png}
+    \caption{Scatter plot showing Adaptive IoU and GFLOPs percent savings of the evaluated confidence or uncertainty metrics from \ref{tab:conf_ablation_overall}. The red dashed line represents the Pareto front, showing $avg\_mass\_top\_3$ (index $5$) is a Pareto-optimal confidence proxy among the evaluated ones.}
+    \label{fig:abla_conf_plot_pareto}
+\end{figure}
+
+These results show that $avg\_mass\_top\_3$ is not accuracy-optimal. In addition, we notice from \ref{tab:conf_ablation_overall} that our confidence proxy of choice isn't efficiency-optimal, either.
+
+This observation, however, should not immediately lead to the conclusion that the chosen confidence proxy should be replaced, although this intuition is justified by the results obtained so far. 
+
+Since our primary goal was to provide a framework that enables the underlying model to achieve better accuracy-efficiency trade-offs, we further investigate this matter in \ref{fig:abla_conf_plot_pareto}. From the results, we observe that $avg\_mass\_top\_3$ is Pareto-optimal among the evaluated metrics, as it is not \emph{dominated} by any other candidate. In this context, a metric is said to be dominated if there exists another metric that achieves a lower IoU drop while providing equal or greater GFLOPs savings, or achieves greater GFLOPs savings while causing an equal or smaller IoU drop. Since no evaluated metric satisfies either condition with respect to $avg_mass_top_3$, it remains non-dominated.
+
+Hence the confidence proxy that we intuitively chose turned out to lay on the pareto front, proving itself the metric leading to the best trade-off between accuracy and efficiency in our feedback, policy-based framework.
+
+
+\begin{comment}
+We solve those challenges adopting the following approach.
+
+\begin{enumerate}
+    \item First, for each metric, before actually evaluating it, run tracking using fixed combination (5,5) on a calibration set extracted from the validation set. This will get us the empirical distribution of numerical values, from which we can extract quantiles in the same way we did it so far
+    \item Then, if it is a confidence measure: no change: the low threshold will be the 10th percentile and the high threshold will be the 85th percentile as before.
+    If it is an uncertainty metric, instead, the low threshold will be the 15th percentile and the high threshold the 90th. Then for every frame if the measured value if above high threshold here we will have to swtich to the \emph{complex} combination rather than to the simple, as we will be more \emph{uncertain}. Symmetrically, if below the low threshold, oppositve with respect to the confidence metric case, we will use the easy comb because this, being a uncertainty metric, will mean the input is easier.
+\end{enumerate}
+\end{comment}
+
+\begin{comment}
+\section{Adaptive Runtime Policies}
+TODO - Not strictly necessary (it would be an extension, not really necessary for the work)
+
+\section{Adaptive Runtime Policies}
+\label{sec:exp_policies}
+
+We now evaluate the dynamic policies that adapt the depth of UncL-STARK
+on a per-frame basis using the heatmap-based uncertainty proxy.
+
+\subsection{Policies Under Comparison}
+\label{sec:exp_policies_def}
+
+We consider the following policies:
+
+\begin{itemize}
+    \item \textbf{Fixed-depth baselines.} For reference, we include
+    the best performing fixed-depth configuration (e.g., $(5,5)$) and
+    one or two more efficient variants (e.g., $(4,4)$, $(3,3)$).
+
+    \item \textbf{Threshold-based policy.} A simple heuristic policy
+    that selects among a small set of depth levels based on $u_t$ or
+    its complement (e.g., mass concentration). For example, frames with
+    very concentrated heatmaps are processed at a low depth, while frames
+    with diffuse heatmaps use a higher depth.
+
+    \item \textbf{Trend-based policy.} The policy described in
+    Section~\ref{sec:method_policies}, which maintains a sliding window
+    of past uncertainties and adjusts the depth based on the estimated
+    trend (increasing vs.\ decreasing) and stability.
+
+    \item \textbf{Trend+Hysteresis policy.} A more conservative variant
+    that adds hysteresis, minimum dwell time between changes, and
+    asymmetric thresholds to reduce oscillations between complexity
+    levels.
+\end{itemize}
+
+Each adaptive policy operates over a small, ordered set of allowed
+combinations (e.g., ``simple'' $\to$ $(3,2)$, ``medium'' $\to$ $(4,4)$,
+``complex'' $\to$ $(5,5)$), and can only move to neighboring levels at
+each decision step.
+
+\subsection{Evaluation Protocol}
+\label{sec:exp_policies_protocol}
+
+For each policy and each dataset split:
+
+\begin{enumerate}
+    \item We run the tracker over all sequences, using the policy to
+    select the depth for each frame based on past uncertainties and,
+    where needed, current predictions.
+
+    \item For every frame we log:
+    the chosen depth configuration $(E_t,D_t)$,
+    the predicted box and IoU,
+    the uncertainty $u_t$,
+    and the effective\gls{GFLOPs} incurred.
+
+    \item At the sequence level we compute AO and SR, as well as the
+    average per-frame\gls{GFLOPs}. At the dataset level we aggregate these
+    metrics across all sequences.
+\end{enumerate}
+
+The results are reported in a table such as
+Table~\ref{tab:policy_results}, where each row corresponds to a policy
+and includes accuracy, cost, relative speedup over the fixed $(5,5)$ or
+$(6,6)$ baseline, and a breakdown of how often each complexity level is
+used.
+
+\subsection{Results and Analysis}
+\label{sec:exp_policies_results}
+
+The main quantities of interest are:
+
+\begin{itemize}
+    \item \textbf{Accuracy retention.} How close the adaptive policy
+    comes to the accuracy of the best fixed-depth baseline (e.g.,
+    difference in AO, SR$_{0.5}$ and SR$_{0.75}$).
+
+    \item \textbf{Computational savings.} The reduction in average\gls{GFLOPs}
+    compared to the fixed-depth baseline, and the corresponding speedup
+    factor.
+
+    \item \textbf{Depth usage distribution.} The proportion of frames
+    processed at each complexity level (e.g., fraction of frames at
+    ``simple'', ``medium'', and ``complex'' depths), which reveals how
+    often the policy exploits early exit in practice.
+\end{itemize}
+
+In the final version, we will include plots illustrating:
+(i) the per-sequence accuracy vs.\ cost for different policies,
+(ii) the temporal evolution of depth and uncertainty on representative
+sequences, and
+(iii) histograms showing the depth usage distribution across the
+dataset.
+
+
+\end{comment}
+
+
+\section{Discussion of Experimental Findings}
+\label{sec:exp_discussion}
+
+In this chapter we presented and discussed several results, crucial for understanding our research. They support us in performing the following key observations: 
+
+\begin{itemize}
+    \item The proposed heatmap-based confidence proxy exhibits a meaningful correlation with tracking performance, which qualifies it as a suitable indicator to drive dynamic depth selection.
+
+    \item The designed framework, by exploiting such confidence measure, achieves consistent and significant computing performance improvements (\gls{GFLOPs} reduction) at the cost of acceptable tracking accuracy loss. Precisely, we achieve up to 12\% \gls{GFLOPs} reduction with $< 0.5$\% accuracy loss.  
+
+    \item Proven differences in tracking sequences' complexities support the claim that usage of such adaptive behaviour is beneficial, as it enables the preserving of performance in the majority of applicative tracking scenarios, delivering compute-saving inference.
+
+    \item Finally, ablation studies help us draw the conclusion that the design choices involved in the development of this framework as explained in \ref{chap:method} are effectively beneficial, proving themselves as necessary components of the proposed framework and its implementation. In particular, the choice of $avg\_mass\_top\_3$ as a confidence proxy emerges as Pareto-optimal among the evaluated metrics.
+    
+\end{itemize}
+
+\begin{comment}
+\begin{itemize}
+    \item The proposed heatmap-based uncertainty proxy exhibits
+    meaningful correlation with tracking difficulty, making it a
+    suitable signal for driving dynamic depth selection.
+
+    \item Fixed-depth subnetworks obtained by early exit provide a
+    smooth accuracy--efficiency trade-off curve. In particular, a
+    mid-range depth (e.g., around $(3,3)$ or $(4,4)$) often retains
+    most of the accuracy of the full-depth model at substantially lower
+    computational cost.
+
+    \item Adaptive policies based on uncertainty can recover a large
+    portion of the accuracy of the strongest fixed-depth configuration
+    while significantly reducing average computation. Simple threshold
+    rules already provide a good baseline, and more refined
+    trend/hysteresis policies improve stability and efficiency.
+
+    \item The entire dynamic behavior is achieved without modifying the
+    high-level architecture: a single trained UncL-STARK model can be
+    run at multiple depths and controlled by relatively simple policies.
+\end{itemize}
+\end{comment}
+These findings demonstrate that UncL-STARK can act as a
+dynamic tracker that adapts its cost to the difficulty
+of each ``sub-scene'' (i.e., small, invariant, fractions of sequences composed of similar and highly correlated frames), without severe loss in tracking performance.
+The next chapter will discuss UncL-STARK's limitations and potential extensions.

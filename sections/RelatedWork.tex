@@ -1,0 +1,583 @@
+\chapter{Related Work}
+\label{chap:related_work}
+
+
+This chapter reviews prior work related to the main themes of this thesis:
+\gls{SOT}, efficient and dynamic architectures for deep
+vision models, and uncertainty estimation in deep neural networks. The goal is to position the proposed dynamic, uncertainty-aware tracking framework in the context of object tracking, highlighting the research gap we aim to fill.
+%The goal is to position the proposed dynamic, uncertainty-aware transformer tracker in
+%relation to existing approaches and to highlight the remaining gaps.
+
+\section{Single Object Tracking}
+\label{sec:rw_sot}
+
+%\subsection{Historical Context: From Correlation Filters to Siamese Trackers}
+
+Before deep learning, single-object tracking relied mainly on \gls{DCF} methods such as KCF and ECO, which matched a lightweight template to each
+new frame using fast Fourier-domain correlations. While extremely fast, these
+methods depended on hand-crafted features and fixed linear similarity, limiting
+their robustness.
+
+Siamese trackers then introduced a major shift by learning deep embeddings for the
+template \(T\) and the search region \(S_t\) through a shared network
+\(\phi(\cdot)\). SiamFC \cite{bertinetto2016siamfc} computes a convolutional cross-correlation
+\(R_t = \phi(T) * \phi(S_t)\) and selects the location where the ``response'' is highest, thus treating template as a \emph{learned} convolutional filter. Later variants expanded
+this framework: SiamRPN++ \cite{li2019siamrpn++} added a region-proposal head to predict both position
+and scale, SiamMask \cite{wang2019siammask} introduced a segmentation branch for pixel-level masks, and
+SiamCAR \cite{guo2020siamcar} removed anchor boxes (i.e., fixed candidate bounding boxes of multiple scales and aspect ratios) in favor of dense box prediction for more accurate object localization. Despite their efficiency, these models rely on convolutional feature extractors combined with fixed cross-correlation–based matching, which limits the ability to model long-range and content-adaptive interactions between the template and the search region. These constraints motivated the shift toward transformer-based trackers, which enable more flexible, attention-driven template–search interactions.
+
+
+\subsection{Transformer-based Trackers}
+
+Transformer architectures have become more important in the \gls{SOT} field thanks to the
+ability to model global context and flexible interactions between target and
+search features. TransT~\cite{chen2021transt} introduces a transformer-based
+module replacing the traditional cross-correlation with attention operations,
+learning to combine template and search features by using a dedicated
+cross-attention backbone. This leads to improved robustness to particular input conditions such as background clutter, appearance changes, and distractors, since attention can selectively
+focus on the specific regions of the search area rather than simply relying on a
+fixed correlation structure as in purely convolutional-based approaches.
+
+STARK~\cite{yan2021stark} proposes a spatio-temporal transformer framework
+that jointly analyses template and search regions and then regresses
+bounding boxes via a dedicated head. STARK uses a ResNet-50 backbone for feature extraction, hence features are still being extracted via convolutions. However, STARK then introduces an encoder-decoder transformer, which leverages the encoder for feature aggregation. The decoder then uses object query tokens to perform cross-attention with such aggregated representation, thus outputting feature vectors for the head to regress bounding box's coordinates. As a result, STARK achieved state-of-the-art performance on several benchmarks. Some variants, such as TransT-M \cite{chen2022highperformancetransformertracking} employ a temporal approach maintaining several past templates and using temporal attention across them. Instead, STARK-ST leverages an additional MLP component trained to detect whether or not to update the template, slightly improving performance with such a temporal approach.  
+
+
+%By leveraging a transformer encoder for
+%feature aggregation and a transformer decoder for object-centric reasoning,
+%STARK achieves state-of-the-art performance on several benchmarks. Variants
+%extend the approach with improved backbones or temporal modeling.
+
+Unifying template and search region processing within a single transformer has led
+to further performance and efficiency gains. MixFormer~\cite{cui2022mixformer}
+and its successor MixFormerV2~\cite{cui2023mixformerv2} introduce a fully
+transformer-based tracking framework in which template, search, and prediction
+tokens are processed jointly. MixFormerV2 in particular emphasizes efficiency:
+at training time it physically removes dense convolutional heads and uses distillation-based model reduction to obtain more efficient, yet static, versions of the model.
+
+
+Overall, transformer-based SOT models have emerged as a leading paradigm for high-accuracy tracking. However, most existing models either operate with a fully static architecture or introduce adaptivity only through explicit architectural modifications, such as additional MLP modules or early-exit classifiers.
+
+
+% ==============
+
+\begin{comment}  
+\section{Representations for Tracking}
+\label{sec:rw_representations}
+
+The evolution from correlation-filter trackers to Siamese and transformer-based
+trackers can also be viewed as a progression in how target and search
+information are represented.
+
+In classical DCF methods, the representation consists of dense feature maps
+(e.g., HOG or shallow CNN features) defined over a search window. Tracking is
+performed by learning a filter whose correlation response approximates a
+Gaussian-shaped target map. The response map is both the similarity measure
+and the localization representation.
+
+Siamese trackers such as SiamFC~\cite{bertinetto2016siamfc} and
+SiamRPN++~\cite{li2019siamrpn++} replace hand-crafted features with deep
+convolutional embeddings. A template branch encodes the object appearance into
+a feature tensor, and a search branch encodes the current frame into another
+tensor. Cross-correlation between these tensors yields a similarity map over
+the search region. Later works augment this representation with auxiliary
+branches: regression heads predicting bounding boxes (SiamRPN++), segmentation
+masks (SiamMask~\cite{wang2019siammask}), or dense classification and
+regression scores (SiamCAR~\cite{guo2020siamcar}).
+
+Transformer-based trackers rethink the representation in terms of tokens.
+TransT~\cite{chen2021transt} encodes template and search feature maps into
+separate token sets and uses cross-attention to fuse them, effectively
+learning a data-dependent similarity representation instead of fixed
+correlation. STARK~\cite{yan2021stark} follows a DETR-like formulation: the
+encoder operates on a joint sequence of template and search tokens with
+positional encodings, while the decoder processes object queries that attend
+to this sequence to regress bounding boxes. The representation becomes a set
+of spatio-temporal tokens and object-centric queries, rather than a single
+response map.
+
+Fully transformer-based trackers such as MixFormer and MixFormerV2 treat
+template, search, and prediction as a single unified token sequence processed
+by a shared backbone~\cite{cui2022mixformer, cui2023mixformerv2}. Similarly,
+one-stream trackers like OSTrack~\cite{ye2022ostrack} use a single ViT
+backbone that jointly encodes template and search patches, relying on attention
+to implicitly model similarity and context. In these designs, the distinction
+between ``feature extraction'' and ``matching'' largely disappears; both are
+implemented by stacked attention layers operating on a shared representation.
+
+Temporal extensions, such as STARK-ST~\cite{yan2021stark}, further enrich the
+representation by including tokens from previous frames or memory templates,
+allowing the tracker to reason about motion and appearance evolution over
+time.
+
+The proposed UncL-STARK model builds directly on this family of
+representation choices: it uses a STARK-style encoder--decoder operating on
+joint template--search tokens and object queries, and studies how varying the
+depth of this transformer affects the quality of the resulting representations
+and bounding box predictions, as well as the associated uncertainty signals
+derived from its heatmap-based head.
+
+
+
+% ==============
+
+\end{comment}
+
+\section{Efficient and Dynamic Architectures for Vision}
+\label{sec:rw_dynamic}
+
+As briefly introduced in the chapter \ref{chap:background}, the field of \gls{DNNs} is built on the idea that not all inputs require the same amount of computation, and that this variability can be exploited to make inference more efficient. Among the several families of \gls{DNNs}, in this section we will focus on \emph{depth}-wise ones, as they more closely relate to our work.
+
+
+The main underlying assumption of this line of works is that for some instances of the tasked problem, the model may be able to provide a sufficiently high-quality result even without using all its expressive power, as increasing the depth of the pipeline usually corresponds to more advanced features or higher level descriptions, which may not always be necessary.
+
+\subsection{Dynamic and Early-Exit Architectures}
+
+Early-exit networks represent one of the earliest approaches to adaptive
+computation. The general idea is to attach auxiliary classifiers at
+intermediate depths so that the model can stop early when the prediction is
+confident enough, hence reducing the average inference cost.
+
+As a canonical example, BranchyNet~\cite{teerapittayanon2016branchynet} augments a CNN with multiple
+side branches, each equipped with a lightweight classifier. During inference,
+the exits are evaluated sequentially, and the computation stops when the prediction confidence is above a threshold. The paper shows that early exits significantly
+reduce inference cost while preserving accuracy for ``easy'' inputs, but also
+documents two structural challenges: shallow layers often lack higher level (``aggregated'') features
+needed for recognition, and intermediate classifiers are prone to altering early
+representations in ways that may degrade deeper layers' performance. These observations are
+consistent with later analyses of early-exit interference in neural architectures.
+
+
+MSDNet~\cite{huang2018msdnet} addresses the key limitations of early-exit CNNs
+by re-designing the architecture to maintain \emph{multi-scale} feature maps at all depths, ensuring that shallow exits have access to coarse, high-level information that standard
+networks only develop in deeper layers. The authors show that in architectures like
+ResNet or DenseNet intermediate-exit accuracy increases almost linearly with
+depth because early layers lack large-receptive-field features, whereas
+MSDNet’s design enables strong early predictions. They also report that simply
+adding intermediate classifiers to a ResNet would end up reducing the final classifier’s
+accuracy by up to 7\% due to gradient interference, an issue that instead MSDNet
+mitigated with its architectural choices. Shallow--Deep Networks, instead,
+(SDNs)~\cite{kaya2019shallowdeep} offer a more intuitive and lighter alternative by augmenting a pre-trained backbone with internal classifiers and training them with a weighted exit loss, but they still suffer from the limitations evidenced by MSDNet.
+
+
+%, such as shallow layers lacking coarse features and intermediate classifiers interfering with deeper representations.
+
+%\paragraph*{Adaptive Computation Time (ACT).}
+%ACT~\cite{graves2016adaptive} introduces a learned halting mechanism in which a
+%scalar halting unit accumulates evidence across steps and stops computation once
+%a threshold is reached. In the original formulation (for RNNs), the model learns
+%a probability distribution over computation time and incurs an explicit
+%regularization cost proportional to the number of steps used. Although ACT
+%operates at the level of recurrent iterations rather than spatial depth, the
+%underlying principle—predicting a halting signal rather than attaching explicit
+%classifier branches—directly influenced later work on conditional computation
+%and depth-adaptive transformers.
+
+%\paragraph*{Dynamic Transformers.}
+%\textcolor{red}{Refactor: either becomes a subsection or something else}
+In vision, adaptive computation has been explored mainly through two mechanisms:
+(1) skipping parts of the network when they appear unnecessary, and
+(2) reducing the amount of visual information processed at each layer.
+
+A representative example is DynamicViT~\cite{rao2021dynamicvit}, which predicts a
+token-importance score and prunes tokens that are deemed uninformative. Although
+its primary goal is width-wise efficiency rather than early exiting, the method represents an important milestone, and provides a clear example of the fact that the full computation is not always required
+
+Other works focus on adapting the \emph{depth} of the transformer by skipping layers rather than introduce intermediate exit branches. Depth-adaptive
+transformers, such as the model introduced by Elbayad et al.~\cite{elbayad2019depth},
+allow different inputs to traverse different numbers of encoder layers by using a
+trained module that predicts a confidence-based halting mechanism. The model processes early layers for
+all inputs, but only “hard” samples continue deeper, leading to significant resource usage
+savings while maintaining accuracy.
+
+Despite architectural differences, dynamic transformer methods share two central
+ideas:
+\begin{enumerate}
+    \item inputs vary in difficulty, and therefore not all of them require full computation.
+    \item lightweight controllers (small MLPs, confidence modules, or halting
+          controllers) can determine whether more computation is necessary.
+\end{enumerate}
+
+These principles are relevant for tracking, where frame-to-frame redundancy and
+varying scene complexity suggest that a fixed-depth transformer may be
+computationally inefficient.
+
+\begin{comment}
+\paragraph*{Challenges for Tracking.}
+Most dynamic transformer research focuses on image classification or NLP.
+Extending these methods to single object tracking introduces additional
+constraints: the tracker must remain temporally consistent across frames,
+avoid accumulated error, and produce structured outputs such as bounding
+boxes. Moreover, intermediate transformer layers may not yet encode the
+spatial precision required for accurate localization. These challenges partly
+explain why early-exit and dynamic-depth models are less common in tracking
+and motivate the exploration of dynamic depth without auxiliary exits, as
+pursued in this thesis.
+\end{comment}
+
+
+\subsection{Efficient and Dynamic Trackers}
+
+\label{sec:rw_dynamic_tracking}
+
+%\subsection{Dynamic Siamese Tracking}
+
+Dynamic computation has been explored in tracking prior to transformers.
+DSiam~\cite{guo2017dsiam} (``Learning Dynamic Siamese Network for Visual
+Object Tracking'') augments the SiamFC framework with fast online
+transformations that adapt the template to appearance changes and suppress
+background interference. While the underlying backbone remains static, the
+online transformations can be viewed as a form of dynamic adaptation driven
+by the data.
+
+Other Siamese trackers introduce online adaptation or region-specific updates
+to improve robustness, but they generally retain a fixed number of layers and
+a fixed computation graph per frame. The main form of ``dynamism'' lies in
+weight updates or template adaptation, rather than dynamic depth or token
+routing.
+
+%\subsection{Dynamic Transformer-based Tracking}
+
+With the advent of transformer-based trackers, several works have
+targeted efficiency via dynamic computation. MixFormerV2
+\cite{cui2023mixformerv2} proposes a fully transformer tracker in which
+template, search and prediction tokens are processed by a shared mixed-attention
+backbone, and simple MLP heads directly regress the bounding box and a quality
+score from a small set of learnable prediction tokens, removing the customary
+convolutional heads and correlation modules. To further reduce computation,
+MixFormerV2 introduces distillation-based model reduction, combining
+dense-to-sparse and deep-to-shallow distillation to progressively prune
+transformer layers and obtain compact 8-layer and 4-layer variants with limited
+accuracy loss. However, this pruning procedure is performed entirely offline:
+each resulting model still runs at a fixed depth at inference time, so there is
+no instance-wise adaptation of the computation budget.
+
+More recently, DyTrack~\cite{zhu2024dytrack} proposes a dynamic transformer
+framework for efficient tracking, formulated as instance-specific early exiting.
+A ViT backbone is equipped with multiple decision networks and box heads at
+different depths. An IoU token predicts a confidence score at each exit: if the
+score exceeds a learned threshold, the tracker stops and outputs that exit’s
+prediction; otherwise, the features continue to deeper layers. To strengthen
+shallow exits, DyTrack reuses intermediate features and applies a target-aware
+distillation scheme in which deeper layers guide the training of shallower ones,
+improving their accuracy at inference. With this design, a single model can
+support different speed--accuracy trade-offs simply by changing the stopping
+rule.
+
+In general, related works explore dynamic techniques such as token pruning in transformer-based detection and tracking or other visual tasks (\cite{zhu2024dytrack}, \cite{rao2021dynamicvit}, \cite{liang2022not}). Taken together, these approaches
+show that dynamic computation can be beneficial in SOT, but they typically
+require:
+\begin{itemize}
+    \item specialized routing or gating modules, additional decision branches, or
+          token-selection networks added on top of the base transformer; 
+    \item a family of separate models (pruned or distilled) with different
+          fixed depths, between which a system must choose, or
+    \item ad-hoc network design, tailored to specific tasks or applications, limiting generality and incremental improvement.
+\end{itemize}
+
+In contrast, this thesis focuses on enabling a \emph{single} transformer-based
+tracker to support multiple depth configurations and
+layer skipping \emph{within the original architecture}: no auxiliary
+prediction heads or decision networks are introduced, and the standard STARK
+prediction head is reused both for localization and for lightweight uncertainty
+signals. 
+
+
+% ==============
+
+
+\section{Random-Depth Sampling and Knowledge Distillation}
+\label{sec:rw_random_depth_kd}
+
+%A closely related line of work explores training neural networks to be robust
+%under \emph{random depth stochasticity} and \emph{\gls{KD}}. These methods randomly drop or skip layers during training so that the model becomes invariant to depth variation. This can serve as a way for reducing model size, increase its robustness, or to allow for the network to be executed at multiple depths, at inference time.
+
+A closely related line of work explores training neural networks for robustness under \emph{random depth stochasticity} or by leveraging \emph{\gls{KD}}. These methods enhance model robustness, either by randomly selecting predictive layers or by training sub-networks to imitate the full version of it. This can serve as a way for reducing model size, increase its robustness, or to allow for the network to be executed at multiple depths, at inference time.
+
+
+%\paragraph*{Stochastic Depth.}
+\subsection{Selective Depth}
+A foundational approach is Stochastic Depth~\cite{huang2016stochasticdepth},
+introduced for residual networks. During training, each residual block is
+randomly bypassed with some probability $p_\ell$, effectively sampling a
+random-depth sub-network on each forward pass. The outputs of the remaining
+layers are adapted to preserve expected activations. Stochastic Depth improves
+generalization and enables inference-time depth modulation: shallower
+configurations naturally emerge as valid sub-networks.
+
+%\paragraph*{Layer Drop and Random-Depth Transformers.}
+LayerDrop~\cite{fan2019layerdrop} extends this idea to transformer
+architectures, dropping entire encoder or decoder layers during training to
+encourage depth robustness. Subsequent work on random-depth training for
+transformers (e.g., in BERT and ViTs) shows that sampling depth implicitly improves
+regularization and also enables early exiting without requiring auxiliary heads.
+Since intermediate representations must remain informative regardless of how
+many earlier layers were executed, the model implicitly learns to distribute
+its knowledge more evenly across layers.
+
+%\paragraph*{Knowledge Distillation for Depth Robustness.}
+\subsection{Knowledge Distillation}
+Several methods combine depth sampling with \gls{KD}
+to stabilize training and align representations across depths.
+
+In \emph{Multi-Path Knowledge Distillation} frameworks, a full-depth model
+(the teacher) supervises the outputs or intermediate features of randomly
+sampled sub-networks (the students). This ensures that shallow sub-networks
+produce predictions consistent with the deeper teacher, reducing the
+performance drop when executing at reduced depth.
+
+Recent distillation-based dynamic transformers (e.g., the distillation
+framework used in MixFormerV2~\cite{cui2023mixformerv2}) demonstrate that \gls{KD}
+is effective at transferring knowledge from deeper to shallower computation
+paths, enabling multiple depth variants to coexist within a single model.
+
+%\paragraph*{Advantages and Limitations.}
+Depth-sampled \gls{KD} provides strong architectural flexibility:
+\begin{itemize}
+    \item Smaller sub-networks can be derived with contained performance drop.
+    %\item The model can be executed at different depths with a single weight set.
+    \item No architectural modification or auxiliary branching is needed.
+    \item Training encourages feature alignment across depths, acting as implicit regularization.
+    \item At inference time, depth can be chosen per input or per frame.
+\end{itemize}
+
+However, several limitations remain:
+\begin{itemize}
+    \item Most applications only leverage this to increase robustness or to provide smaller versions of given models (e.g., \cite{cui2023mixformerv2}).
+    \item Random-depth training alone does not define \emph{when} to use a
+          particular depth; it only ensures depth viability.
+    \item Feature quality may still degrade at very shallow depths potentially leading to unacceptable performance drop (especially on more complex input samples).
+\end{itemize}
+
+%\paragraph*{Relevance to This Thesis.}
+\begin{comment}
+The model developed in this thesis uses \emph{random-depth sampling} during
+fine-tuning so that intermediate depths remain predictive and robust. While no
+architectural early-exit heads are added, depth robustness is encouraged via:
+\begin{itemize}
+    \item random truncation of encoder/decoder layers during training, and
+    \item a teacher--student consistency term (knowledge distillation) that
+          encourages shallow-depth representations to mimic the full-depth
+          network.
+\end{itemize}
+It is important to emphasize that random-depth sampling and \gls{KD} are purely
+\emph{training-time} mechanisms: dynamic early termination at inference is
+implemented by truncating the shared transformer to a chosen depth, without
+changing the architecture or adding auxiliary exits.
+
+This strategy allows the final model to support multiple effective computation
+depths at inference time, forming the basis for efficient dynamic execution
+without modifying the high-level architecture.
+\end{comment}
+
+% ==============
+
+\section{Uncertainty Estimation and Calibration}
+\label{sec:rw_uncertainty}
+
+\subsection{Uncertainty in Deep Neural Networks}
+
+Uncertainty estimation in deep learning is a broad topic, with extensive
+surveys covering both methodology and applications
+(e.g.,~\cite{gawlikowski2021survey}, \cite{mena2021survey}, \cite{wang2023calibration}). A common distinction is between \emph{aleatoric}
+uncertainty (inherent noise in the data) and \emph{epistemic} uncertainty
+(model uncertainty due to limited data or model misspecification).
+
+Classical methods for uncertainty estimation include Bayesian neural networks,
+Monte Carlo dropout~\cite{gal2016dropout}, and deep ensembles
+\cite{lakshminarayanan2017simple}. While these approaches provide strong
+uncertainty estimates, they typically require multiple stochastic forward
+passes or multiple models, leading to significant computational overhead.
+This is particularly problematic in real-time tracking, where a single
+forward pass already pushes the limits of latency constraints.
+
+The calibration of probabilistic predictions is another important concern.
+Guo et al.~\cite{guo2017calibration} show that modern deep networks tend to be
+miscalibrated and propose temperature scaling as a simple and effective
+post-hoc calibration method. Subsequent work investigates calibration
+properties of modern architectures and training regimes and proposes more
+advanced calibration methods. Most of this literature, however, targets
+uncertainty estimation in static settings rather than structured prediction over
+video.
+
+\subsection{Uncertainty for Detection and Tracking}
+
+For object detection, numerous works adapt uncertainty estimation methods to
+predict not only bounding boxes but also associated confidence or variance
+measures. Examples include Bayesian detectors, ensemble-based detectors, and
+methods that explicitly regress distributional parameters for bounding box
+coordinates. CertainNet~\cite{gasperini2021certainnet}, for instance, proposes
+a \emph{sampling-free} uncertainty estimation framework: instead of Monte
+Carlo sampling or ensembles, the network predicts two heatmaps per keypoint
+(a location heatmap and an offset-variance heatmap), and the uncertainty is
+derived analytically from the heatmap response and its local spread. This
+allows the detector to produce spatial uncertainties at the same cost as a
+single forward pass. 
+%Other works in autonomous driving and 3D detection treat uncertainty as a requirement for safety, making the model able to predict whole distributions, rather than just regressing target values \cite{9073907}.
+
+%combining aleatoric and epistemic estimates and evaluating them on specialized driving benchmarks.
+
+Conformal prediction has recently been applied to \emph{object detection} to obtain
+formal coverage guarantees. Timans et al.~\cite{timans2024conformalod}
+propose a two-step conformal method that calibrates (i) classification scores
+and (ii) localization errors separately, producing bounding-box prediction
+intervals that adapt to uncertainty in both class label and spatial
+localization. Although powerful, such approaches require auxiliary
+calibration sets, specific nonconformity scores, and multiple post-processing
+steps, making them more complex to deploy.
+
+In tracking, uncertainty-aware approaches are less common but are gaining
+attention. UAST~\cite{zhang2022uast} (Uncertainty-Aware Siamese Tracking)
+augments a SiamRPN-based tracker with explicit uncertainty estimation in both
+classification and regression branches: the classification head predicts a
+logit-variance term to reflect ambiguity in target/background separation, and
+the box regression head predicts variance parameters for the bounding box
+coordinates. These uncertainty estimates are then used to re-weight
+classification and regression outputs during tracking, improving robustness in
+occlusion, distractor-rich scenes, and low-quality frames. Further work
+explores uncertainty-aware joint tracking and state prediction in physical
+systems, especially under occlusion or partial observability, though these
+methods are often tailored to specific domains or sensor setups.
+
+UncTrack~\cite{yao2025unctrack} is another example of uncertainty estimation in tracking. It estimates uncertainty directly within the tracking decoder, which is trained to provide that alongside the box prediction. This uncertainty models aleatoric uncertainty, meaning it captures ambiguity caused by the input data itself, such as occlusions, background clutter, or low-quality frames. Importantly, the uncertainty is not computed after prediction in a post-hoc manner, but is explicitly learned during training as part of the model output. As a result, the tracker learns to assign higher uncertainty to ambiguous situations and lower uncertainty when the target is clearly visible.
+
+\begin{comment}
+\subsection{Heatmap-based Confidence and Keypoints}
+\label{sec:rw_heatmaps}
+
+In keypoint detection, pose estimation, and several object-detection
+frameworks, predictions are produced as heatmaps defined over a spatial grid.
+Let $H \in \mathbb{R}^{W \times H}$ denote the heatmap for a particular keypoint
+(\emph{e.g.}, an object center or a corner). A common approach is to extract the
+predicted coordinates via an \emph{argmax}:
+
+\begin{equation}
+(x^\ast, y^\ast)
+= \underset{(x,y)}{\arg\max}\; H(x,y),
+\label{eq:argmax}
+\end{equation}
+
+interpreting the peak of the heatmap as the most likely position.
+
+Since the argmax is non-differentiable, many methods instead use
+\emph{soft-argmax}~\cite{lu2018softargmax} \cite{niemeyer2020soft} (\ref{eq:softmax_heatmap}), which treats the
+heatmap as a discrete probability distribution. After normalizing
+
+\begin{equation}
+P(x,y) = \frac{\exp(H(x,y))}{\sum_{u,v} \exp(H(u,v))},
+\label{eq:softmax_heatmap}
+\end{equation}
+
+the predicted coordinates become the expectation:
+
+\begin{equation}
+\hat{x} = \sum_{x,y} x \, P(x,y),
+\qquad
+\hat{y} = \sum_{x,y} y \, P(x,y),
+\label{eq:softargmax}
+\end{equation}
+
+which is fully differentiable and compatible with end-to-end training.
+
+%\paragraph*{Confidence from Heatmaps.}
+Because $P(x,y)$ in \ref{eq:softmax_heatmap} is a spatial distribution, its
+\emph{shape} naturally provides a confidence estimate. Common confidence
+measures include:
+
+\begin{itemize}
+    \item \textbf{Peak value}:
+    \begin{equation}
+    c_{\text{peak}} = \max_{x,y} P(x,y),
+    \end{equation}
+    higher when the distribution is sharply concentrated.
+
+    \item \textbf{Entropy}:
+    \begin{equation}
+    \mathcal{H}(P)
+    = - \sum_{x,y} P(x,y) \log P(x,y),
+    \end{equation}
+    lower when the distribution is sharp and unambiguous, higher when
+    the heatmap is diffuse.
+
+    \item \textbf{Top-$k$ mass concentration}:
+    letting $\Omega_k$ denote the $k$ highest-scoring pixels,
+    \begin{equation}
+    c_{\text{top-}k}
+    = \sum_{(x,y)\,\in\,\Omega_k} P(x,y),
+    \end{equation}
+    which measures how much probability mass is concentrated near the
+    main response.
+\end{itemize}
+
+\end{comment}
+
+A different, lower-overhead approach lies in using certain metrics as uncertainty proxies---for
+example in CornerNet~\cite{law2018cornernet} and CenterNet~\cite{zhou2019objects}---because
+they can be computed directly from the prediction heatmap without adding new network
+parameters or performing Monte Carlo sampling.
+
+%\paragraph*{Lightweight Nature of Heatmap Confidence.}
+Compared to Bayesian or ensemble-based methods, heatmap-derived confidence is
+extremely efficient: 
+%the quantities in \eqref{eq:softmax_heatmap}--\eqref{eq:softargmax} are computed from the same
+such quantities are computed from the same probability maps already required for localization (as explained in the Background chapter, section \ref{sec:heatmaps_&_softargmax}), and confidence is obtained in a single forward pass. 
+This kind of approaches is what guided our approach to low-overhead confidence estimation in the UncL-STARK framework we propose, as extensively explained in section \ref{sec:method_uncert_from_heatmaps}. 
+The drawback is that these confidence indicators
+typically lack formal statistical guarantees and are often evaluated
+empirically via correlation studies between confidence and localization error.
+
+%\paragraph*{Relevance to This Thesis.}
+The method developed in this thesis uses heatmap-based confidence signals
+derived from the bounding-box corner heatmaps of a transformer-based tracker.
+In particular, we estimate confidence using top-$k$ mass of the probability values (\ref{eq:background_top_k_mass}), and we analyze how
+these signals vary across different depth settings and dynamic inference
+policies. This allows us to study the interaction between \emph{uncertainty},
+\emph{dynamic depth}, and \emph{tracking accuracy} within the same unified
+framework.
+
+\section{Summary and Positioning}
+\label{sec:rw_summary_positioning}
+
+To summarize, existing work provides:
+\begin{itemize}
+    \item Accurate single object trackers, including Siamese and
+          transformer-based models, that achieve strong accuracy but typically
+          rely on fixed-depth computation and do not explicitly model
+          uncertainty.
+    \item A spectrum of representation designs for tracking, from correlation
+          response maps to Siamese feature embeddings and joint
+          template--search token sequences with object queries.
+    \item A rich literature on dynamic neural networks, in particular on early-exit
+          CNNs and more recently dynamic vision transformers, demonstrating that adaptive
+          computation can significantly reduce average inference cost.
+    \item Initial efforts on efficient and dynamic transformer-based trackers
+          (e.g., depth-pruned MixFormerV2, DyTrack) that adapt
+          computation to input difficulty, often via additional routing modules
+          or token-selection networks.
+    \item A broad set of methods for uncertainty estimation and calibration in
+          deep learning, including Bayesian approaches, ensembles,
+          sampling-free methods, and more recently conformal prediction for
+          object detection. In tracking, uncertainty-aware methods such as
+          UAST and Unc-Track show that uncertainty can be exploited to improve robustness,
+          but the field is still relatively young.
+\end{itemize}
+
+Within this landscape, this thesis focuses on a complementary and, to
+the best of our knowledge, unexplored combination of ideas:
+\begin{enumerate}
+    \item Enabling a transformer-based single object tracker to support
+          multiple depth configurations and early exits \emph{within a single
+          trained architecture}, without architectural changes,
+          auxiliary heads, or specialized routing networks.
+    \item Deriving lightweight uncertainty signals directly from the tracker’s
+          corner heatmaps (e.g., top-$k$ mass concentration) instead of using
+          ensembles, Bayesian sampling, or auxiliary prediction heads.
+    \item Systematically studying how dynamic depth, tracking accuracy, and
+          heatmap-based uncertainty signals interact across a wide range of
+          configurations and sequences.
+\end{enumerate}
+
+The next chapter will describe the proposed architecture, training procedure,
+and runtime policies in detail, building on the concepts and related work
+reviewed here.
+

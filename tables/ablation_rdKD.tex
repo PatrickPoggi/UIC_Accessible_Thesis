@@ -1,0 +1,48 @@
+\begin{table}[h!]
+\centering
+\resizebox{\linewidth}{!}{
+\begin{tabular}{lcccc}
+\hline
+\textbf{Method} &
+\textbf{Mean IoU} &
+\textbf{AO} &
+\textbf{Mean IoU (clean)} &
+\textbf{AO (clean)} \\
+\hline
+Baseline (5,5) &
+0.8182 &
+\textbf{0.8319} &
+0.8156 &
+\textbf{0.8268} \\
+Adaptive Policy &
+0.7740 &
+\textbf{0.7839} &
+0.7811 &
+0.7923 \\
+\hline
+\textbf{Drop (\%)} &
+$5.41$ &
+$\mathbf{5.77}$ &
+$4.24$ &
+$4.18$ \\
+\hline
+\multicolumn{5}{l}{\textbf{Additional Statistics}} \\
+\hline
+Mean FLOPs Savings & \multicolumn{4}{c}{8.1\%} \\
+Total Sequences & \multicolumn{4}{c}{180} \\
+Outlier Sequences & \multicolumn{4}{c}{13} \\
+Non-Outlier Sequences & \multicolumn{4}{c}{167} \\
+Total Frames (all / clean) & \multicolumn{4}{c}{21007 \;/\; 18809} \\
+High / Low Threshold & \multicolumn{4}{c}{0.9340 \;/\; 0.8100} \\
+\hline
+\multicolumn{5}{l}{\textbf{Combination Usage}} \\
+\hline
+Simple (2,2) & \multicolumn{4}{c}{1.4\%} \\
+Medium (3,3) & \multicolumn{4}{c}{61.3\%} \\
+Complex (5,5) & \multicolumn{4}{c}{37.3\%} \\
+\hline
+\end{tabular}
+}
+\caption{Overall tracking performance on the GOT-10k validation split for the proposed adaptive tracking strategy, evaluated without fine-tuning.}
+\label{tab:got10k_ablation_rd_kd}
+\end{table}

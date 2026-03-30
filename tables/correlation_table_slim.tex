@@ -1,0 +1,32 @@
+\begin{table}[t]
+    \caption{\uppercase{Analysis of the correlation of different transformation of heatmaps' values with IoU and Loss}}
+    \label{table:correlation_table_slim}
+    \centering
+    \begin{tabular}{c c l c c c}
+        \hline
+        \textbf{Type} & \textbf{Rank} & \textbf{Uncertainty Metric} & \textbf{Pearson r} & \textbf{p-value} & \textbf{Sig.} \\
+        \hline
+        %IOU & 1  & avg\_spatial\_std         & -0.3574 & 0.00e+00  & *** \\
+        IOU & 1  & avg\_mass\_top\_10        & +0.3283 & 0.00e+00  & *** \\
+        %IOU & 3  & avg\_spatial\_variance    & -0.3255 & 0.00e+00  & *** \\
+        %IOU & 4  & avg\_area\_above\_0.01    & -0.2841 & 0.00e+00  & *** \\
+        %IOU & 5  & avg\_area\_frac\_0.01     & -0.2841 & 0.00e+00  & *** \\
+        %IOU & 6  & avg\_gini                 & +0.2814 & 0.00e+00  & *** \\
+        IOU & 2  & avg\_mass\_top\_3         & +0.2783 & 0.00e+00  & *** \\
+        %IOU & 8  & br\_gini                  & +0.2394 & 1.18e-271 & *** \\
+        %IOU & 9  & br\_mass\_top\_3          & +0.2355 & 1.66e-262 & *** \\
+        %IOU & 10 & tl\_gini                  & +0.2338 & 8.02e-259 & *** \\
+        \hline
+        LOSS & 1  & avg\_mass\_top\_10        & -0.1709 & 1.97e-137 & *** \\
+        %LOSS & 2  & avg\_area\_above\_0.01    & +0.1708 & 2.71e-137 & *** \\
+        %LOSS & 3  & avg\_area\_frac\_0.01     & +0.1708 & 2.71e-137 & *** \\
+        %LOSS & 4  & avg\_area\_above\_0.1     & -0.1621 & 1.17e-123 & *** \\
+        %LOSS & 5  & avg\_area\_frac\_0.1      & -0.1621 & 1.17e-123 & *** \\
+        %LOSS & 6  & avg\_spatial\_variance    & +0.1562 & 7.47e-115 & *** \\
+        %LOSS & 7  & avg\_spatial\_std         & +0.1375 & 3.00e-89  & *** \\
+        LOSS & 2  & avg\_mass\_top\_20        & -0.1241 & 7.08e-73  & *** \\
+        %LOSS & 9  & avg\_kurtosis             & +0.1196 & 9.81e-68  & *** \\
+        %LOSS & 10 & avg\_peak\_to\_mean       & +0.1172 & 3.93e-65  & *** \\
+        \hline
+    \end{tabular}
+\end{table}

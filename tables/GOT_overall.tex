@@ -1,0 +1,48 @@
+\begin{table}[h!]
+\centering
+\resizebox{\linewidth}{!}{
+\begin{tabular}{lcccc}
+\hline
+\textbf{Method} &
+\textbf{Mean IoU} &
+\textbf{AO} &
+\textbf{IoU (clean)} &
+\textbf{AO (clean)} \\
+\hline
+Baseline (5,5) &
+0.8050 &
+0.8213 &
+0.8272 &
+0.8422 \\
+Adaptive Policy &
+0.8062 &
+0.8215 &
+0.8243 &
+0.8389 \\
+\hline
+\textbf{Drop (\%)} &
+$-0.15$ &
+$-0.03$ &
+$+0.35$ &
+$+0.40$ \\
+\hline
+\multicolumn{5}{l}{\textbf{Additional Statistics}} \\
+\hline
+FLOPs Savings & \multicolumn{4}{c}{11.8\%} \\
+Total Sequences & \multicolumn{4}{c}{180} \\
+Outlier Sequences & \multicolumn{4}{c}{18} \\
+Non-Outlier Sequences & \multicolumn{4}{c}{162} \\
+Total Frames (all / clean) & \multicolumn{4}{c}{21007 \;/\; 19212} \\
+High / Low Threshold & \multicolumn{4}{c}{0.9340 \;/\; 0.8100} \\
+\hline
+\multicolumn{5}{l}{\textbf{Combination Usage}} \\
+\hline
+Simple (2,2) & \multicolumn{4}{c}{12.3\%} \\
+Medium (3,3) & \multicolumn{4}{c}{74.4\%} \\
+Complex (5,5) & \multicolumn{4}{c}{13.2\%} \\
+\hline
+\end{tabular}
+}
+\caption{Comparison between the Baseline STARK (5,5) and the Adaptive Policy on GOT-10k, reported with and without outliers.}
+\label{tab:got10k_adaptive_baseline_full}
+\end{table}

@@ -1,0 +1,39 @@
+\chapter{Conclusion}
+\label{chap:Conclusion}
+
+With this research we have presented UncL-STARK, an architecture-preserving, uncertainty-aware dynamic tracking framework based on STARK tracker enabling its transformer for layer-skipping. The goal was to enable instance-level adaptive computation without compromising the structural simplicity of the original STARK design. By combining random-depth training, lightweight uncertainty estimation from probability maps of corner predictions, and depth-selection policies defined at inference time, the model demonstrates that dynamic computation can be achieved without auxiliary branches or multi-exit heads, even in streaming-data scenarios such as object tracking. This chapter concludes by outlining the main limitations of the proposed approach, identifying promising directions for future work, and summarizing the broader implications of this research.
+
+\subsection{Limitations}
+
+Despite its advantages, UncL-STARK presents several limitations that should be acknowledged.
+First, the approach relies on a surrogate confidence metric derived from the corner heatmaps. While these signals correlate reasonably well with tracking difficulty, no theorietical guarantee was provided about them consistently being a good predictor. Hence, it may fail to be a consistent predictor of model uncertainty. In addition to that, they do not allow any distinction of \emph{epistemic} (i.e., model ignorance) versus \emph{aleatoric} (noise in data) uncertainty. For this reasons, this line of research could benefit from more grounded uncertainty estimation methods, as long as the low-overhead requirement is satisfied.
+
+Second, dynamic depth selection introduces sensitivity to hyperparameters, such as confidence thresholds. Although the system is stable in practice, its behaviour can vary under shifts in dataset statistics or evaluation protocols. A systematic calibration procedure or runtime-adaptive policies may therefore be necessary for deployment.
+
+%Third, the layer skipping mechanism reduces computation only when the tracker encounters frames deemed “easy”. In extremely challenging or noisy sequences, most frames fall into the high-depth regime, limiting the effectiveness of the method. This reflects an inherent constraint of layer-skipping systems: efficiency gains arise only when the difficulty distribution of the data is favourable.
+
+Finally, although the method introduces no architectural modifications and uses only minimal knowledge of the underlying model to remain as close as possible to an architecture-agnostic design, there is currently no guarantee that the approach will transfer reliably to other tracking frameworks.
+
+\subsection{Future Work}
+
+From the limitations discussed above, several promising research opportunities arise. We select and present some of them below.
+
+A natural extension would be to replace handcrafted depth-selection rules with more advanced policies. Examples include runtime-adaptive policy capable of dynamically re-calibrating thresholds at runtime or learned policies (e.g., via reinforcement learning).
+
+Another possibility is instead constituted by the integration of calibration techniques, optimizing calibration metrics such as ECE: Expected Calibration Error. This would likely lead to less intrusive over-confidence, hence indirectly improving the adaptive approach we introduced.
+
+From an architectural standpoint, the framework could be made more efficient by allowing the policy to also determine the pruning of other segments of the whole architecture, such as the CNN-based backbone.
+
+A more general improvement possibility would be, instead, to reproduce this innovative uncertainty-driven feedback approach to different models, thus leveraging particular functionalities of such alongside the novelty introduced by this work.
+
+%Finally, evaluating the method on additional benchmarks and under domain shift conditions would provide a more complete picture of its robustness. Tracking datasets differ significantly in object diversity, motion patterns, and annotation quality; dynamic policies may need to be adapted or re-calibrated for each scenario.
+
+Finally, this work could be extended by exploiting the ability to execute the same model at different depths to form an implicit ensemble. Combined with the observed temporal consistency of tracking, namely that adjacent frames exhibit limited variation, this property could be leveraged to estimate epistemic uncertainty without requiring multiple independent forward passes or repeated inference on the same input.
+
+\subsection{Final Remarks}
+
+Overall, this work demonstrates that dynamic computation in transformer-based trackers can be introduced without architectural branching or extra auxiliary components, including for uncertainty estimation, which is performed in a post-hoc manner. By exploiting depth variability and lightweight uncertainty signals, UncL-STARK achieves a more flexible and context-dependent inference process while preserving compatibility with the original STARK design and enabling straightforward adaptation to other models, as the framework only minimally depends on knowledge of the underlying architecture. Although several challenges remain, particularly in uncertainty calibration and generalization, the proposed framework provides a solid foundation upon which more sophisticated adaptive tracking systems can be built.
+
+Lastly, we highlight an important contribution of this work, namely the proposed feedback-based approach to dynamic computation. In this setting, no explicit gating logic or auxiliary decision modules are used to determine whether deeper layers should be skipped. Instead, the framework automatically selects the execution depth in a feedback-driven manner, without altering the standard inference procedure. This result supports the initial assumption of temporal consistency across adjacent frames and opens the door to future work that further exploits this property, as well as as well as to the development of modular implementations on resource-constrained devices.
+
+\appendix

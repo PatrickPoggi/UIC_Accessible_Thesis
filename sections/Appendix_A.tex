@@ -1,0 +1,55 @@
+\chapter{Appendix A}
+\label{chap:appendix_a}
+\begin{comment}
+\begin{figure}[ht!]
+    \centering
+    \includegraphics[width=0.6\linewidth]{figures/appendix_a/spider_chart_ao_frame_level.png}
+    \caption{Radar (spider) plot comparing the AO of the baseline model and the proposed adaptive tracking framework across different target coverage levels. Coverage reflects the degree of target object visibility.}
+    \label{fig:placeholder}
+\end{figure}
+\end{comment}
+
+
+
+In section \ref{sec: exp_fixed_depth}, when comparing the performance of our adaptive tracking framework relatively to the baseline, we pointed out the presence of outlier sequences. In this appendix we proceed with a brief discussion of such outliers, describing their nature and observing some characteristics that may help understand it.
+
+We define \emph{outlier} a sequence for which our adaptive tracking framework has performed either significantly better or significantly worse than the baseline. In particular, we deem \emph{significantly} different the tracking of a sequence if the IoU drop of the adaptive approach compared to the baseline approach is below the 25th percentile or above the 75th one. This allows for a definition of ``outlier sequence'' which inherently accounts for the distribution of performance drop between the two methods.
+
+\begin{figure}[h!]
+    \centering
+    \begin{subfigure}[t]{0.48\linewidth}
+        \centering
+        \includegraphics[alt={Radar plot comparing Average Overlap of the baseline and adaptive tracker across target coverage levels for all GOT10k validation sequences},width=\linewidth]{figures/appendix_a/spider_chart_ao_frame_level.png}
+        \caption{Radar (spider) plot comparing the AO of the baseline model and the proposed adaptive tracking framework across different target coverage levels. Coverage reflects the degree of target object visibility. Results on all GOT10k's \emph{val} sequences.}
+        \label{fig:spider_all}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.48\linewidth}
+        \centering
+        \includegraphics[alt={Radar plot comparing Average Overlap of the baseline and adaptive tracker across target coverage levels for detected outlier sequences},width=\linewidth]{figures/appendix_a/spider_chart_ao_frame_level_outliers.png}
+        \caption{Radar (spider) plot comparing the AO of the baseline model and the proposed adaptive tracking framework across different target coverage levels. Coverage reflects the degree of target object visibility. Results focused on detected outlier sequences.}
+        \label{fig:spider_outliers}
+    \end{subfigure}
+
+    \caption{Attribute-based comparison of baseline and adaptive AO across target coverage levels, shown for all sequences (left) and detected outliers (right).}
+    \label{fig:spider_plots}
+\end{figure}
+
+\ref{fig:spider_plots} shows two radar plots (also called ``spider'' plots) that depict the attribute-based analysis of tracking performance. For this supplementary analysis we chose to only consider GOT10k dataset, as it allows for quicker evaluation. Therefore, the metric used for the comparison is GOT10k's reference metric: AO.
+
+
+From \ref{fig:spider_all} we can observe that, in general, the performance achieved by our adaptive approach aligns with that of the baseline, as discussed in detail in the ad-hoc section \ref{sec: exp_fixed_depth}. Still, this attribute-based analysis enables us to notice a deeper truth: lower coverage numbers (i.e., the target object being less visible) exhibit an inverse behavior, with the adaptive tracking framework effectively over-performing the baseline. This happens for coverage levels 0 through 4, while for all remaining ones the difference between the two tracking approaches is as we would intuitively expect.
+
+\input{figures/appendix_a/frames/frames_baseline_only}
+
+\ref{fig:spider_outliers} offers the same view focusing only on the sequences classified as outliers. From this picture, it becomes even more evident that for frames in which the target object is occluded or otherwise less-visible, the adaptive approach performs better on average, while instead being aligned for other coverage classes.
+
+%\input{figures/appendix_a/frames/frames_layout2}
+
+\input{figures/appendix_a/frames/frames_ada_only}
+
+\ref{fig:baseline_frames_outlier} and \ref{fig:adaptive_frames_outlier} show a selection of frames extracted from one sequence (GOT10k\_Val\_000021) for which we have observed the adaptive behavior being significantly better than the baseline's (i.e., a positive outlier sequence). Furthermore, \ref{fig:adaptive_frames_outlier} reports which combination has been used for each frame.
+
+As we can see by inspecting the frames and the bounding boxes depicted on them, the reason behind adaptive approach's better AO in occluded instances appears to be due to the very usage of shallower combinations. Indeed, the difference in bounding boxes becomes evident between the two versions of frame 34, where using combination $(3,3)$ (adaptive) leads to a bigger bounding box. This is likely due to the object being entirely occluded and the model being severely uncertain of its position. Still, the fact that inference has been stopped earlier prevents the model from ``\emph{refining the error}''. The consequence of this is that the search region for the following frame(s) is not too distant from the last \emph{real} position of the target, thus leading to restored accuracy in subsequent frames (see \ref{fig:adaptive_frames_outlier_37}). This is evidently not true for the baseline model, which completely loses track of the object, which is not recovered until the end of the sequence.
+
+These results lead us towards an interesting and unexpected conclusion: stopping inference at shallower transformer depths can, in some particular instances, improve performance instead of degrading it. The likely explanation of this fact lies in the coarser representation of intermediate layers acting as a regularization factor of the inference, preventing overly confident bounding box predictions that drift too far from the previous frame, therefore avoiding the propagation and amplification of localization errors over time.

@@ -1,0 +1,678 @@
+\chapter{Proposed Method}
+\label{chap:method}
+
+This chapter presents the design and implementation of \emph{UncL-STARK}, an
+adaptive transformer-based tracker that supports early exits at arbitrary
+encoder and decoder depths while providing lightweight uncertainty estimates
+from the model’s own heatmap predictions. Unlike traditional dynamic
+trackers, the proposed system requires no architectural branching and no
+auxiliary heads; instead, dynamic behavior emerges from a training procedure
+based on random-depth sampling and knowledge distillation, combined with
+runtime policies that select computational depth frame by frame. Also, differently from the available approaches presented in chapter \ref{chap:related_work}, the uncertainty-aware early exit approach we propose is implemented in a \emph{feedback} fashion, as the underlying assumption \ref{////////////} enables us to the policy decision so that the uncertainty detected for frame \(i\) will determine the layers to be skipped when processing frame \(i+1\). 
+
+Throughout the chapter, we use a consistent notation and explicitly define
+all variables to make the description self-contained and accessible to
+readers who may not be familiar with transformer-based tracking.
+
+\section{Overview}
+
+We consider a standard \gls{SOT} setting in which a target
+object is specified by a bounding box in the first frame of a video sequence.
+The tracker must then predict the bounding box of the same object in all
+subsequent frames.
+
+We denote:
+\begin{itemize}
+    \item by $z$ the \emph{template image} extracted from the first frame,
+          cropped around the target object;
+    \item by $x_t$ the \emph{search image} at time $t$, usually a larger
+          patch that contains the possible locations of the target in frame
+          $t$.
+\end{itemize}
+
+The goal of UncL-STARK is to perform tracking using a transformer-based model
+that can adjust its computational cost at \emph{inference time}, on a
+\emph{per-frame} basis. More concretely, for each frame $t$ the model is
+executed using a selected pair:
+\[
+(E_{t+1}, D_{t+1}), 
+\]
+where:
+\begin{itemize}
+    \item $E_{t+1}$ is the number of encoder layers frame $t+1$ will go through,
+    \item $D_{t+1}$ is the number of decoder layers frame $t+1$ will go through,
+    \item $E_{t+1} \in \left[\text{MIN\_ENC\_LAYER}, \text{NUM\_ENC\_LAYERS}-1\right]$,
+    \item $D_{t+1} \in \left[\text{MIN\_DEC\_LAYER}, \text{NUM\_DEC\_LAYERS}-1\right]$.
+\end{itemize}
+
+A configuration $(E_t,D_t)=(\text{NUM\_ENC\_LAYERS}-1,\text{NUM\_DEC\_LAYERS}-1)$ corresponds to the full-depth STARK
+transformer, while smaller values of $E_t$ and $D_t$ correspond to shallower,
+more efficient subnetworks. All these subnetworks share \emph{exactly the same
+parameters}; only the number of layers executed changes.
+
+Three ingredients make this possible:
+\begin{enumerate}
+    \item \textbf{Depth-selectable transformer layers}, which allow the encoder
+          and decoder to be stopped after an arbitrary number of layers
+          without changing the architecture.
+    \item \textbf{Random-depth training with knowledge distillation}, which
+          ensures that subnetworks corresponding to different depths remain
+          predictive and compatible with the full-depth model.
+    \item \textbf{Uncertainty-driven runtime policies}, which use an
+          uncertainty signal derived from the model’s heatmaps to decide
+          whether subsequent frames should be processed with more or less
+          computation.
+\end{enumerate}
+
+The following sections describe each component in detail.
+
+\section{Early-Exit Transformer Architecture}
+\label{sec:method_transformer}
+
+UncL-STARK builds on the original STARK architecture, which uses a transformer
+encoder–decoder to jointly process a template image $z$ and a search image
+$x_t$ and to regress the target bounding box in frame $t$. In this section we
+describe:
+\begin{enumerate}
+    \item how template and search features are obtained,
+    \item how the transformer encoder and decoder operate layer by layer,
+    \item how early-exit behavior is enabled without changing the prediction
+          head.
+\end{enumerate}
+
+\subsection{Notation and Backbone Features}
+
+A ResNet--50 backbone is used as a feature extractor. The backbone is
+pre-trained and later frozen during depth-robust training (see
+Section~\ref{sec:method_training}).
+
+Given the template image $z$ and a search image $x_t$ at time $t$, we define:
+\begin{itemize}
+    \item $\mathbf{f}_z \in \mathbb{R}^{N_z \times d}$ as the template
+          feature map, obtained by applying the backbone to $z$ and
+          flattening the resulting spatial feature map into $N_z$ feature
+          vectors of dimension $d$;
+    \item $\mathbf{f}_x \in \mathbb{R}^{N_x \times d}$ as the search feature
+          map, obtained similarly from $x_t$.
+\end{itemize}
+
+Here:
+\begin{itemize}
+    \item $d$ is the feature dimension (e.g., $d=256$),
+    \item $N_z$ and $N_x$ are the numbers of spatial locations in the template
+          and search feature maps, respectively. For example, if the backbone
+          produces a $H_z \times W_z$ grid for $z$, then $N_z = H_z W_z$.
+\end{itemize}
+
+\subsection{Template and Search Embeddings}
+
+In STARK, the template and search tokens are concatenated and enriched with
+positional embeddings before entering the transformer encoder. Let
+$\mathbf{pos} \in \mathbb{R}^{(N_z+N_x)\times d}$ denote learned positional
+embeddings. We form the initial sequence:
+\[
+\mathbf{h}_0
+=
+\begin{bmatrix}
+\mathbf{f}_z \\
+\mathbf{f}_x
+\end{bmatrix}
++
+\mathbf{pos}
+\;\in\;
+\mathbb{R}^{(N_z+N_x)\times d}.
+\]
+
+The vector $\mathbf{h}_0$ thus contains all template and search tokens and
+serves as the input to the encoder.
+
+\subsection{Encoder: Layer-by-Layer Processing}
+
+The encoder consists of six transformer layers, which we denote by
+$\mathcal{E}_0,\mathcal{E}_1,\ldots,\mathcal{E}_5$. At depth (or layer index)
+$\ell \in \{0,\ldots,5\}$, we maintain a sequence of tokens
+$\mathbf{h}_\ell \in \mathbb{R}^{(N_z+N_x)\times d}$.
+
+Each encoder layer applies:
+\begin{enumerate}
+    \item \emph{multi-head self-attention (MSA)} to allow every token to
+          attend to all others (both template and search), and
+    \item a \emph{feed-forward network (FFN)} to further transform the
+          token-wise representations.
+\end{enumerate}
+
+Formally, for layer $\ell$:
+\[
+\begin{aligned}
+\tilde{\mathbf{h}}_{\ell}
+&= \mathbf{h}_{\ell} +
+   \text{MSA}\!\left(\text{LN}(\mathbf{h}_{\ell})\right), \\
+\mathbf{h}_{\ell+1}
+&= \tilde{\mathbf{h}}_{\ell} +
+   \text{FFN}\!\left(\text{LN}(\tilde{\mathbf{h}}_{\ell})\right),
+\end{aligned}
+\]
+where:
+\begin{itemize}
+    \item $\text{LN}(\cdot)$ denotes Layer Normalization,
+    \item $\text{MSA}(\cdot)$ is the multi-head self-attention operator,
+    \item $\text{FFN}(\cdot)$ is a position-wise feed-forward network
+          with non-linear activation.
+\end{itemize}
+
+In the original STARK, the encoder is always run for all six layers, and the
+final memory is:
+\[
+\mathbf{m}_{\text{full}} = \mathbf{h}_6,
+\]
+which is then passed to the decoder.
+
+\subsection{Encoder Early Exit}
+
+In UncL-STARK, we allow the encoder to stop after any number of layers. If we
+choose an encoder depth $E \in \{0,1,\ldots,6\}$, we define the encoder
+memory:
+\[
+\mathbf{m}^{(E)} = \mathbf{h}_E.
+\]
+
+The case $E=0$ corresponds to using the input embeddings $\mathbf{h}_0$ as
+the memory, effectively skipping the encoder; the case $E=6$ reduces to the
+original STARK behavior.
+
+Crucially, during training we explicitly expose the model to different values
+of $E$ so that all $\mathbf{m}^{(E)}$ become usable for downstream decoding.
+No additional parameters or branches are introduced: the encoder is the same,
+but its loop is truncated at depth $E$.
+
+\subsection{Decoder: Query-Based Object Reasoning}
+
+The decoder performs object-centric reasoning using a set of learnable
+\emph{query embeddings}. Let:
+\begin{itemize}
+    \item $N_q$ be the number of queries (for STARK, typically $N_q = 1$),
+    \item $\mathbf{q}_0 \in \mathbb{R}^{N_q \times d}$ be the initial query
+          tensor.
+\end{itemize}
+
+Intuitively, $\mathbf{q}_0$ can be seen as a vector representation of the
+target object that will attend to the encoder memory to localize the object
+in the search image.
+
+The decoder also consists of six layers, denoted
+$\mathcal{D}_0,\mathcal{D}_1,\ldots,\mathcal{D}_5$. At depth $\ell$ we
+maintain a query tensor $\mathbf{q}_\ell\in\mathbb{R}^{N_q \times d}$. Given
+an encoder memory $\mathbf{m}^{(E)}$, each decoder layer performs:
+\begin{enumerate}
+    \item self-attention over the queries;
+    \item cross-attention from queries to memory;
+    \item a feed-forward transformation.
+\end{enumerate}
+
+Formally:
+\[
+\begin{aligned}
+\tilde{\mathbf{q}}_{\ell}
+&= \mathbf{q}_{\ell} +
+   \text{MSA}\!\left(\text{LN}(\mathbf{q}_{\ell})\right), \\
+\bar{\mathbf{q}}_{\ell}
+&= \tilde{\mathbf{q}}_{\ell} +
+   \text{CrossAttn}\!\left(
+    \text{LN}(\tilde{\mathbf{q}}_{\ell}),
+    \mathbf{m}^{(E)}
+   \right), \\
+\mathbf{q}_{\ell+1}
+&= \bar{\mathbf{q}}_{\ell} +
+   \text{FFN}\!\left(\text{LN}(\bar{\mathbf{q}}_{\ell})\right),
+\end{aligned}
+\]
+where:
+\begin{itemize}
+    \item $\text{CrossAttn}(\cdot, \mathbf{m}^{(E)})$ is a multi-head
+          attention mechanism in which the queries attend \emph{to the
+          encoder memory} $\mathbf{m}^{(E)}$.
+\end{itemize}
+
+In the original STARK, the decoder is also run for all six layers and the
+final representation is $\mathbf{q}_6$.
+
+\subsection{Decoder Early Exit}
+
+In UncL-STARK, we allow the decoder to stop after any number of layers. If we
+choose a decoder depth $D\in\{0,1,\ldots,6\}$, we define:
+\[
+\mathbf{q}^{(D)} = \mathbf{q}_D.
+\]
+
+The vector $\mathbf{q}^{(D)}$ has the same shape for any $D$ (namely
+$\mathbb{R}^{N_q \times d}$), so the prediction head can consume it without
+any modification. This is a key point: dynamic depth is achieved entirely
+within the encoder and decoder loops; the prediction head remains unchanged.
+
+\subsection{Complexity Levels}
+
+For practical purposes, we group certain $(E,D)$ pairs into coarse \emph{complexity
+levels}, which will be referenced by the runtime policies:
+\[
+\mathcal{C}_0=(0,0),\quad
+\mathcal{C}_1=(2,2),\quad
+\mathcal{C}_2=(3,3),\quad
+\mathcal{C}_3=(4,4),\quad
+\mathcal{C}_4=(5,5).
+\]
+
+Each pair $\mathcal{C}_i$ corresponds to a specific computational budget in
+terms of floating-point operations (FLOPs) per frame. Intuitively,
+$\mathcal{C}_0$ is very cheap but less accurate, while $\mathcal{C}_4$ is
+more accurate but more expensive.
+
+\section{Training via Random-Depth Sampling and Distillation}
+\label{sec:method_training}
+
+We now describe how UncL-STARK is trained so that:
+\begin{itemize}
+    \item all encoder/decoder depths $(E,D)$ yield meaningful predictions, and
+    \item shallow-depth subnetworks behave consistently with the full-depth
+          model.
+\end{itemize}
+
+To this end, we use:
+\begin{enumerate}
+    \item a supervised tracking loss $\mathcal{L}_{\text{task}}$ based on
+          bounding-box regression, and
+    \item a distillation loss $\mathcal{L}_{\text{distill}}$ that aligns the
+          predictions of shallow-depth subnetworks (students) with those of
+          the full-depth model (teacher).
+\end{enumerate}
+
+\subsection{Teacher and Student Networks}
+
+During training, we conceptually distinguish:
+\begin{itemize}
+    \item a \emph{teacher} model that always runs at full depth $(E,D)=(6,6)$;
+    \item a \emph{student} model that runs at a sampled depth
+          $(E,D)=(E_{\text{stu}},D_{\text{stu}})$.
+\end{itemize}
+
+In practice, the teacher and student share the same parameters: we simply
+execute the same network twice, once with full depth and once with truncated
+depth. The teacher path is run in evaluation mode (no gradients), while
+gradients flow through the student path.
+
+For a given training sample, we denote:
+\begin{itemize}
+    \item $\hat{\mathbf{b}}_{\text{tea}} \in \mathbb{R}^4$ the bounding-box
+          prediction of the teacher (e.g., $(x_{\text{min}}, y_{\text{min}},
+          x_{\text{max}}, y_{\text{max}})$),
+    \item $\hat{\mathbf{b}}_{\text{stu}} \in \mathbb{R}^4$ the bounding-box
+          prediction of the student,
+    \item $\mathbf{b}_{\text{gt}} \in \mathbb{R}^4$ the ground-truth bounding
+          box,
+    \item $\hat{\mathbf{H}}_{\text{tea}}$ and $\hat{\mathbf{H}}_{\text{stu}}$
+          the corner heatmaps produced by teacher and student, respectively.
+\end{itemize}
+
+\subsection{Supervised Task Loss}
+
+The supervised tracking loss $\mathcal{L}_{\text{task}}$ is computed between
+the student prediction $\hat{\mathbf{b}}_{\text{stu}}$ and the ground truth
+$\mathbf{b}_{\text{gt}}$. It is given by a combination of L1 loss and
+Generalized Intersection over Union (GIoU) loss:
+\[
+\mathcal{L}_{\text{task}}
+=
+\lambda_{\text{L1}}\,
+\|\hat{\mathbf{b}}_{\text{stu}} - \mathbf{b}_{\text{gt}}\|_1
++
+\lambda_{\text{GIoU}}\,
+\bigl(1 - \text{GIoU}(\hat{\mathbf{b}}_{\text{stu}},\mathbf{b}_{\text{gt}})\bigr),
+\]
+where:
+\begin{itemize}
+    \item $\|\cdot\|_1$ is the L1 norm applied coordinate-wise,
+    \item $\text{GIoU}(\cdot,\cdot)$ is the Generalized IoU between predicted
+          and ground-truth boxes,
+    \item $\lambda_{\text{L1}}$ and $\lambda_{\text{GIoU}}$ are scalar
+          weights.
+\end{itemize}
+
+GIoU penalizes misalignment in both position and size; combining it with L1
+provides stable gradients even when boxes are far apart.
+
+\subsection{Distillation Loss}
+
+The distillation loss encourages the student to mimic the teacher. It is
+defined as:
+\[
+\mathcal{L}_{\text{distill}}
+=
+\alpha\,
+\|\hat{\mathbf{b}}_{\text{stu}} - \hat{\mathbf{b}}_{\text{tea}}\|_1
++
+\beta\,
+\bigl(1 - \text{GIoU}(\hat{\mathbf{b}}_{\text{stu}},\hat{\mathbf{b}}_{\text{tea}})\bigr)
++
+\gamma\,
+\text{KL}(\hat{\mathbf{H}}_{\text{stu}}\parallel\hat{\mathbf{H}}_{\text{tea}}),
+\]
+where:
+\begin{itemize}
+    \item $\alpha,\beta,\gamma$ are scalar weights,
+    \item $\text{KL}(\cdot\parallel\cdot)$ denotes the Kullback--Leibler
+          divergence between the student and teacher heatmap distributions.
+\end{itemize}
+
+The first term aligns the boxes in L1 sense, the second aligns them in GIoU
+space, and the third encourages the spatial distributions of corner
+probabilities to match.
+
+\subsection{Total Loss}
+
+The total loss for the student is:
+\[
+\mathcal{L}_{\text{total}}
+=
+\mathcal{L}_{\text{task}}
++
+\lambda_{\text{distill}}\,
+\mathcal{L}_{\text{distill}},
+\]
+where $\lambda_{\text{distill}}$ controls the strength of distillation
+relative to the supervised loss.
+
+\subsection{Random Depth Sampling}
+
+At each training step, the student depths $(E_{\text{stu}},D_{\text{stu}})$
+are sampled uniformly from the set $\{0,1,\ldots,5\}$:
+\[
+E_{\text{stu}} \sim \text{Uniform}\{0,1,\ldots,5\},\qquad
+D_{\text{stu}} \sim \text{Uniform}\{0,1,\ldots,5\}.
+\]
+
+This means that, across the training dataset, all encoder/decoder depths are
+seen many times. As a result:
+\begin{itemize}
+    \item the student learns to produce meaningful predictions even at shallow
+          depths, and
+    \item the teacher provides a consistent target for all depths,
+          encouraging depth-robust representations.
+\end{itemize}
+
+\subsection{Backbone Freezing}
+
+During this depth-robust training phase, the ResNet--50 backbone is frozen.
+Only the transformer encoder, decoder, and prediction head parameters are
+updated. This design choice:
+\begin{itemize}
+    \item stabilizes the input feature distribution seen by different depths,
+    \item focuses adaptation on the transformer layers that are actually
+          subject to depth variation.
+\end{itemize}
+
+\section{Uncertainty Estimation from Heatmaps}
+
+We now describe how UncL-STARK derives a scalar \emph{uncertainty} measure
+from the predicted heatmaps.
+
+\subsection{Corner Heatmaps and Coordinate Extraction}
+
+The prediction head outputs two heatmaps:
+\[
+\mathbf{H}_{tl}, \mathbf{H}_{br} \in \mathbb{R}^{H' \times W'},
+\]
+where:
+\begin{itemize}
+    \item $\mathbf{H}_{tl}$ represents the spatial probability distribution
+          over the location of the top-left corner of the bounding box,
+    \item $\mathbf{H}_{br}$ represents the probability distribution over the
+          bottom-right corner.
+\end{itemize}
+
+Here, $H'$ and $W'$ are the height and width of the heatmap grid, typically
+obtained by downsampling the original image coordinates by a fixed factor.
+
+Before computing uncertainty, each heatmap is normalized so that:
+\[
+\sum_{i=1}^{H'}\sum_{j=1}^{W'} \mathbf{H}_{tl}[i,j] = 1, \qquad
+\sum_{i=1}^{H'}\sum_{j=1}^{W'} \mathbf{H}_{br}[i,j] = 1.
+\]
+
+Bounding box coordinates are then obtained by either:
+\begin{itemize}
+    \item selecting the argmax location in each heatmap, or
+    \item applying a soft-argmax operator to compute the expectation of the
+          spatial distribution.
+\end{itemize}
+
+\subsection{Top-$k$ Mass as Confidence}
+
+To quantify how \emph{concentrated} a heatmap is, we use the cumulative
+probability mass of the $k$ highest-probability locations. For a generic
+heatmap $\mathbf{H}$:
+\begin{enumerate}
+    \item Sort all pixel values in descending order to obtain
+          $p_{(1)} \ge p_{(2)} \ge \ldots \ge p_{(H'W')}$,
+    \item Define the \emph{top-$k$ mass} as:
+          \[
+          \text{mass}_k(\mathbf{H}) = \sum_{i=1}^k p_{(i)}.
+          \]
+\end{enumerate}
+
+Intuitively:
+\begin{itemize}
+    \item if the heatmap has a sharp peak, $\text{mass}_k(\mathbf{H})$ will
+          be close to $1$ even for relatively small $k$;
+    \item if the heatmap is diffuse, the top-$k$ mass will be smaller, as
+          probability is spread over many locations.
+\end{itemize}
+
+\subsection{Uncertainty Definition}
+
+UncL-STARK sets $k=3$ and computes top-$k$ mass separately on the
+top-left and bottom-right heatmaps:
+\[
+m_{tl} = \text{mass}_{3}(\mathbf{H}_{tl}),\qquad
+m_{br} = \text{mass}_{3}(\mathbf{H}_{br}).
+\]
+
+These two quantities are then averaged and flipped to obtain a scalar
+uncertainty score:
+\[
+u = 1 - \frac{1}{2}(m_{tl} + m_{br}).
+\]
+
+By construction:
+\begin{itemize}
+    \item $u$ is close to $0$ if both heatmaps are highly concentrated
+          (high confidence),
+    \item $u$ increases as the heatmaps become more diffuse (low confidence).
+\end{itemize}
+
+This uncertainty estimate:
+\begin{itemize}
+    \item is extremely cheap to compute (no extra forward passes),
+    \item relies only on the existing prediction head,
+    \item is available at every frame, for any chosen depth $(E,D)$.
+\end{itemize}
+
+\section{Dynamic Runtime Policies}
+
+The uncertainty signal $u_t$ computed at frame $t$ is used to decide the
+depth configuration $(E_{t+1},D_{t+1})$ for the next frame. We describe two
+families of policies: a simple trend-based policy and a more stable
+trend-hysteresis policy.
+
+\subsection{Uncertainty Time Series}
+
+Let $u_t$ denote the uncertainty at frame $t$, defined as in the previous
+section. We maintain a sliding window of the last $N$ values:
+\[
+\mathbf{u}^{(t)} = [u_{t-N+1}, u_{t-N+2}, \ldots, u_t],
+\]
+where:
+\begin{itemize}
+    \item $N$ is the window length (e.g., $N=5$ or $N=10$),
+    \item for the first few frames, the window is shorter until $t \ge N$.
+\end{itemize}
+
+This window captures recent history and is used to estimate trend and
+stability.
+
+\subsection{Trend Policy}
+
+The trend-based policy fits a simple linear model to the window
+$\mathbf{u}^{(t)}$:
+\[
+u_{t'} \approx a t' + b,\quad t' \in \{t-N+1,\ldots,t\},
+\]
+where $a$ is the estimated slope and $b$ is the intercept. In practice, $a$
+is computed via least-squares linear regression on the pairs $(t',u_{t'})$.
+
+The slope $a$ indicates the direction and rate of change of uncertainty:
+\begin{itemize}
+    \item $a > 0$ means uncertainty is increasing,
+    \item $a < 0$ means uncertainty is decreasing,
+    \item $a \approx 0$ means uncertainty is approximately stable.
+\end{itemize}
+
+We also compute the empirical standard deviation of the window:
+\[
+\sigma_t = \sqrt{\frac{1}{N}\sum_{i=1}^N
+\bigl(u_{t-N+i} - \bar{u}_t\bigr)^2},
+\]
+where $\bar{u}_t$ is the average of the window.
+
+Given thresholds $\theta_{\text{up}}$, $\theta_{\text{down}}$ and
+$\theta_{\text{stable}}$, the policy for choosing the next complexity level
+can be summarized as:
+\begin{itemize}
+    \item \textbf{Increase depth} (move to a higher $\mathcal{C}_i$) if
+          $a > \theta_{\text{up}}$;
+    \item \textbf{Decrease depth} (move to a lower $\mathcal{C}_i$) if
+          $\sigma_t < \theta_{\text{stable}}$ and $u_t$ is below a chosen
+          low-uncertainty threshold;
+    \item \textbf{Maintain depth} otherwise.
+\end{itemize}
+
+This policy captures the intuition that:
+\begin{itemize}
+    \item if uncertainty is rising, we should spend more computation,
+    \item if uncertainty has been low and stable, we can afford to save
+          computation,
+    \item otherwise, we keep the current depth.
+\end{itemize}
+
+\subsection{Trend-Hysteresis Policy}
+
+A purely trend-based rule can lead to frequent toggling between depths when
+uncertainty fluctuates around the thresholds. To mitigate this, we introduce
+a \emph{trend-hysteresis} variant with three additional mechanisms:
+\begin{enumerate}
+    \item \textbf{Minimum dwell time}: once a depth level is chosen, it must
+          be maintained for at least $T_{\min}$ frames before another change
+          is allowed;
+    \item \textbf{Asymmetric thresholds}: we use stricter conditions to
+          increase depth (higher cost) than to decrease depth, to avoid
+          oscillations towards costly configurations;
+    \item \textbf{Change penalty}: rapid reversals (e.g., going from
+          low to high and back to low in a few frames) are discouraged by
+          requiring larger deviations in trend or uncertainty.
+\end{enumerate}
+
+In practice, the policy maintains:
+\begin{itemize}
+    \item the current complexity level index $i_t$ (corresponding to
+          $\mathcal{C}_{i_t}$),
+    \item the number of frames elapsed since the last change,
+    \item the previous decision direction (increase/decrease).
+\end{itemize}
+
+These variables are used, together with $a$, $\sigma_t$, and $u_t$, to decide
+whether to stay, move up (increase depth), or move down (decrease depth) for
+the next frame.
+
+\section{Inference Pipeline}
+
+We now summarize the complete inference process executed on a sequence of
+frames $\{x_t\}_{t=1}^T$, given a template $z$ from frame $t=1$.
+
+\begin{enumerate}
+    \item \textbf{Initialization} (frame $t=1$):
+    \begin{itemize}
+        \item Extract template features $\mathbf{f}_z$ from $z$ with the
+              backbone.
+        \item Initialize internal state (e.g., initial bounding box, query
+              embedding $\mathbf{q}_0$, uncertainty history).
+        \item Choose an initial depth configuration $(E_1,D_1)$, typically
+              the highest complexity level $\mathcal{C}_4$.
+    \end{itemize}
+
+    \item \textbf{Per-frame loop} (for $t=1,\ldots,T$):
+    \begin{enumerate}
+        \item Extract search features $\mathbf{f}_x$ from $x_t$ using the
+              backbone.
+        \item Form the encoder input $\mathbf{h}_0$ by concatenating
+              $\mathbf{f}_z$ and $\mathbf{f}_x$ and adding positional
+              embeddings.
+        \item Run the encoder for $E_t$ layers to obtain memory
+              $\mathbf{m}^{(E_t)}$.
+        \item Run the decoder for $D_t$ layers to obtain a query embedding
+              $\mathbf{q}^{(D_t)}$.
+        \item Apply the prediction head to $\mathbf{q}^{(D_t)}$ to obtain
+              heatmaps $\mathbf{H}_{tl}$ and $\mathbf{H}_{br}$.
+        \item Extract the predicted bounding box $\hat{\mathbf{b}}_t$ from
+              the heatmaps.
+        \item Compute the uncertainty $u_t$ from the top-$k$ mass of the
+              heatmaps.
+        \item Update the uncertainty window $\mathbf{u}^{(t)}$ and the
+              internal policy state.
+        \item Use the chosen policy (trend or trend-hysteresis) to compute the
+              next depth configuration $(E_{t+1},D_{t+1})$.
+    \end{enumerate}
+\end{enumerate}
+
+This closes the feedback loop: the model’s own uncertainty at each frame
+directly influences the computational cost spent on subsequent frames.
+
+\section{Implementation Structure}
+
+The main implementation components of UncL-STARK are:
+\begin{itemize}
+    \item \textbf{Transformer module}: a modification of the original STARK
+          transformer that exposes hooks to run the encoder and decoder up to
+          arbitrary depths $E$ and $D$;
+    \item \textbf{Training script}: a depth-robust training pipeline that
+          implements random-depth sampling, teacher--student evaluation, and
+          the combined loss $\mathcal{L}_{\text{total}}$;
+    \item \textbf{Uncertainty utilities}: functions to compute normalized
+          heatmaps, sort their probabilities, and derive the top-$k$ mass and
+          scalar uncertainty $u_t$;
+    \item \textbf{Runtime policies}: implementations of the trend and
+          trend-hysteresis policies that maintain the necessary state and
+          select $(E_t,D_t)$ at each frame.
+\end{itemize}
+
+These components are integrated into the original STARK codebase with minimal
+changes to the public interfaces, so that standard STARK training and
+evaluation scripts can be reused with moderate modifications.
+
+\section{Summary}
+
+This chapter described UncL-STARK, a transformer-based tracker that supports
+dynamic depth selection and lightweight uncertainty estimation. The key ideas
+are:
+\begin{itemize}
+    \item exposing encoder and decoder layers as depth-selectable components
+          while keeping the prediction head unchanged;
+    \item training the model with random-depth sampling and knowledge
+          distillation so that all depths are valid and aligned with the
+          full-depth behavior;
+    \item deriving a simple yet informative uncertainty signal from the
+          concentration of heatmap predictions;
+    \item using this uncertainty to drive runtime policies that trade off
+          computation and accuracy on a per-frame basis.
+\end{itemize}
+
+In the next chapter, we evaluate UncL-STARK on standard SOT benchmarks,
+quantifying the achieved efficiency--accuracy trade-offs and analyzing the
+behavior of the uncertainty signal under different depth configurations.

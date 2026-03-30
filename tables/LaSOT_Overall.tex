@@ -1,0 +1,48 @@
+\begin{table}[h!]
+\centering
+\resizebox{\linewidth}{!}{
+\begin{tabular}{lcccc}
+\hline
+\textbf{Method} &
+\textbf{Mean IoU} &
+\textbf{AUC (\%)} &
+\textbf{IoU (clean)} &
+\textbf{AUC (clean)} \\
+\hline
+Baseline (5,5) &
+0.6570 &
+64.71 &
+0.6802 &
+67.13 \\
+Adaptive Policy &
+0.6592 &
+64.60 &
+0.6771 &
+66.85 \\
+\hline
+\textbf{Drop (\%)} &
+$-0.33$ &
+$+0.17$ &
+$+0.45$ &
+$+0.41$ \\
+\hline
+\multicolumn{5}{l}{\textbf{Additional Statistics}} \\
+\hline
+FLOPs Savings & \multicolumn{4}{c}{12.0\%} \\
+Total Sequences & \multicolumn{4}{c}{280} \\
+Outlier Sequences & \multicolumn{4}{c}{44} \\
+Non-Outlier Sequences & \multicolumn{4}{c}{236} \\
+Total Frames (all / clean) & \multicolumn{4}{c}{685360 \;/\; 581397} \\
+High / Low Threshold & \multicolumn{4}{c}{0.9340 \;/\; 0.8100} \\
+\hline
+\multicolumn{5}{l}{\textbf{Combination Usage}} \\
+\hline
+Simple (2,2) & \multicolumn{4}{c}{14.8\%} \\
+Medium (3,3) & \multicolumn{4}{c}{71.8\%} \\
+Complex (5,5) & \multicolumn{4}{c}{13.5\%} \\
+\hline
+\end{tabular}
+}
+\caption{Comparison between the Baseline STARK (5,5) and the Adaptive Policy on LaSOT, with and without outliers.}
+\label{tab:lasot_adaptive_baseline_full}
+\end{table}

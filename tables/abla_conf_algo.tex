@@ -1,0 +1,48 @@
+\begin{algorithm}[ht!]
+\caption{Threshold Calibration and Depth Selection for Confidence vs. Uncertainty Metrics}
+\label{alg:conf_ablat}
+\begingroup
+\footnotesize
+\setlength{\textfloatsep}{6pt}
+\setlength{\intextsep}{6pt}
+\setlength{\abovecaptionskip}{2pt}
+\setlength{\belowcaptionskip}{0pt}
+\setlength{\baselineskip}{0.95\baselineskip}
+\begin{algorithmic}[1]
+\setlength{\itemsep}{0pt}
+\setlength{\parskip}{0pt}
+\setlength{\partopsep}{0pt}
+
+\STATE \textbf{Input:} metric type \texttt{T} $\in \{\text{confidence}, \text{uncertainty}\}$; per-frame metric values $m_t$
+\STATE \textbf{Calibration:}
+\STATE Run baseline tracker with fixed combination $(5,5)$ on calibration split.
+\STATE Compute empirical quantiles of $m_t$.
+\IF{\texttt{T == confidence}}
+    \STATE $L \gets Q_{10}$; \quad $H \gets Q_{85}$
+\ELSE
+    \STATE $L \gets Q_{15}$; \quad $H \gets Q_{90}$
+\ENDIF
+\STATE \textbf{Adaptive Policy:}
+\FOR{each frame $t$}
+    \IF{\texttt{T == confidence}}
+        \IF{$m_t < L$}
+            \STATE select \textsc{Complex} combination
+        \ELSIF{$m_t > H$}
+            \STATE select \textsc{Easy} combination
+        \ELSE
+            \STATE select \textsc{Medium} combination
+        \ENDIF
+    \ELSE
+        \IF{$m_t < L$}
+            \STATE select \textsc{Easy} combination
+        \ELSIF{$m_t > H$}
+            \STATE select \textsc{Complex} combination
+        \ELSE
+            \STATE select \textsc{Medium} combination
+        \ENDIF
+    \ENDIF
+\ENDFOR
+
+\end{algorithmic}
+\endgroup
+\end{algorithm}

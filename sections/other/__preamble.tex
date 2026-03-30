@@ -1,0 +1,130 @@
+
+% This is the user manual for UICTHESI CLS, originally found
+% at https://www.math.uic.edu/graduate/current/uicthesi, and
+% modified by Pete Snyder <snyder@gmail.com> to match the
+% current department requirements.
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{newlfont}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{euler}
+%\usepackage[xindy={glsnumbers=false},nonumberlist,acronym,nopostdot,nogroupskip,nomain]{glossaries}
+\usepackage[acronym]{glossaries}
+\usepackage{xspace}
+\usepackage[htt]{hyphenat}
+\usepackage{float}
+\usepackage{flushend}
+\usepackage{footnote}
+\usepackage{enumitem}
+\usepackage{url}
+\usepackage{caption}
+\usepackage{graphicx}
+\usepackage{comment}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{tcolorbox}
+%\usepackage{subfigure}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage[dvipsnames]{xcolor}
+%\usepackage[authoryear]{natbib}
+%\bibliographystyle{plainnat}
+\captionsetup[table]{skip=8pt}
+\captionsetup[figure]{skip=10pt} %10
+\usepackage[titles]{tocloft}
+\setlength{\cfttabindent}{0pt}
+\setlength{\cftbeforetabskip}{1.0 em}
+\setlength{\cftbeforefigskip}{1.0 em}
+%\setlength{\cftfigindent}{0pt}
+
+
+%\newglossarystyle{clong}{%
+% \renewenvironment{theglossary}%
+%     {\begin{longtable}{p{.2\linewidth}p{.8\linewidth}}}%
+%     {\end{longtable}}%
+%  \renewcommand*{\glossaryheader}{}%
+%  \renewcommand*{\glsgroupheading}[1]{}%
+%  \renewcommand*{\glossentry}[5]{%
+%    \glstarget{##1}{##2} & ##3\glspostdescription\space ##5\\}%
+%  \renewcommand*{\subglossentry}[6]{%
+%     & \glstarget{##2}{\strut}##4\glspostdescription\space ##6\\}%
+%  %\renewcommand*{\glsgroupskip}{ & \\}%
+%}
+
+\makesavenoteenv{tabular}
+\makesavenoteenv{table}
+
+%\input{sections/other/__abbrs}
+\def\new@fontshape#1#2#3#4#5{\expandafter
+     \edef\csname#1/#2/#3\endcsname{\expandafter\noexpand
+                                 \csname #4\endcsname}}
+\new@fontshape{cmr}{bx}{sc}{
+      <5>cmcsc8 at 5pt%
+      <6>cmcsc8 at 6pt%
+      <7>cmcsc8 at 7pt%
+      <8>cmcsc8%
+      <9>cmcsc9%
+      <10>cmcsc10%
+      <11>cmcsc10 at 10.95pt%
+      <12>cmcsc10 at 12pt%
+      <14>cmcsc10 at 14.4pt%
+      <17>cmcsc10 at 17.28%
+      <20>cmcsc10 at 20.736pt%
+      <25>cmcsc10 at 24.8832pt%
+      }{}
+\mathversion{normal}
+\newcommand{\ams}{{$\cal{A}\cal{M}\cal{S}$}}
+\newcommand{\amslatex}{{$\cal{A}\cal{M}\cal{S}$-\LaTeX{}}}
+\newcommand{\amstex}{{$\cal{A}\cal{M}\cal{S}$-\TeX{}}}
+\newcommand{\BibTeX}{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\newcommand{\uicthesi}{{$\mathbb{UICTHESI}$}}
+
+\newcommand\bs{\char '134 }   % A backslash character for \tt font
+\newcommand{\lb}{\char '173 } % A left brace character for \tt font
+\newcommand{\rb}{\char '175 } % A right brace character for \tt font
+
+% one or two other commands
+\def\newfont#1#2{\@ifdefinable #1{\font #1=#2\relax}}
+\def\symbol#1{\char #1\relax}
+
+%====== to make 'by' upper case'
+\usepackage{etoolbox}
+
+\makeatletter
+\AtBeginDocument{%
+  % Helper: patch a macro only if it exists
+  \newcommand{\UICpatch}[1]{%
+    \ifcsname #1\endcsname
+      % 1) force BY
+      \expandafter\patchcmd\csname #1\endcsname{by}{BY}{}{}%
+      % 2) force AUTHOR in uppercase at typesetting time
+      \expandafter\patchcmd\csname #1\endcsname{\@author}{\MakeUppercase{\@author}}{}{}%
+    \fi
+  }%
+
+  % Try the common suspects (UICTHESI variants differ)
+  \UICpatch{@maketitle}%
+  \UICpatch{maketitle}%
+  \UICpatch{@titlepage}%
+  \UICpatch{@thesistitlepage}%
+  \UICpatch{@UICTHESI@titlepage}%
+}
+\makeatother
+%==========
+
+%======= Initials
+\makeatletter
+%\renewcommand{\initials}[1]{\par\noindent\hfill #1\par}
+\newcommand{\initials}[1]{\par\noindent\hfill #1\par}
+\makeatother
+%=========
+
+%\makeatletter
+%\let\l@table\l@section
+%\makeatother
+
+
+% \makeglossaries
+% \input{sections/other/__abbrs}
